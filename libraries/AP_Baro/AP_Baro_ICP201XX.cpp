@@ -431,10 +431,11 @@ void AP_Baro_ICP201XX::wait_read()
     uint8_t fifo_packets_to_skip = 14;
 
     do {
+        /* Wait until FIR settling samples are present (was inverted: >= fell through immediately). */
         hal.scheduler->delay(10);
         read_reg(REG_FIFO_FILL, &fifo_packets);
         fifo_packets = (uint8_t)(fifo_packets & 0x1F);
-    } while (fifo_packets >= fifo_packets_to_skip);
+    } while (fifo_packets < fifo_packets_to_skip);
 
     flush_fifo();
     fifo_packets = 0;
