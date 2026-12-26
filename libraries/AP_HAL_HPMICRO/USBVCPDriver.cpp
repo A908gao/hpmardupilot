@@ -15,6 +15,7 @@
 #include "usbd_core.h"
 #include "usbd_cdc_acm.h"
 #include "usb_osal.h"
+#include "hpm_boot_mark.h"
 
 static const AP_HAL::HAL& hpmhal = AP_HAL::get_HAL();
 
@@ -54,11 +55,11 @@ void USBVCPDriver::_begin(uint32_t b, uint16_t rxS, uint16_t txS)
     (void)rxS;
     (void)txS;
     if (_serial_num == 0) {
-        *((volatile uint32_t *)0x0117C004u) = 230u;
+        hpm_boot_mark_set(HPM_BOOT_STAGE_USB_BEGIN);
         board_init_usb((USB_Type *)HPM_USB0);
         intc_set_irq_priority(IRQn_USB0, 2);
         cdc_acm_init(0, (uint32_t)HPM_USB0);
-        *((volatile uint32_t *)0x0117C004u) = 231u;
+        hpm_boot_mark_set(HPM_BOOT_STAGE_USB_END);
     } else if (_serial_num == 1) {
         board_init_usb((USB_Type *)HPM_USB1);
         intc_set_irq_priority(IRQn_USB1, 2);

@@ -423,6 +423,17 @@ SECTIONS
            "NONCACHE DMA pool too small")
 
     /* SHARE / AHB / APB leftovers → heap_5 (fill to 100%) */
+    /*
+     * Boot-stage breadcrumbs (hpm_boot_mark.h). SHARE_RAM survives a core
+     * reset; reserved ahead of .sh_mem/heap_5 so pvPortMalloc() can never
+     * overwrite it.
+     */
+    .boot_mark (NOLOAD) : {
+        . = ALIGN(8);
+        KEEP(*(.boot_mark))
+        . = ALIGN(8);
+    } > SHARE_RAM
+
     .sh_mem (NOLOAD) : {
         KEEP(*(.sh_mem))
         KEEP(*(.sh_mem.*))

@@ -20,6 +20,7 @@
 #include "hpm_ppor_drv.h"
 #include "MemGuard.h"
 #include "TaskStatic.h"
+#include "hpm_boot_mark.h"
 
 // #define SCHEDULERDEBUG 1
 
@@ -98,10 +99,10 @@ bool Scheduler::_initialized = true;
 
 Scheduler::Scheduler()
 {
-    *((volatile uint32_t *)0x0117C004u) = 220u;
+    hpm_boot_mark_set(HPM_BOOT_STAGE_SCHEDULER_CTOR_BEGIN);
     hpm_task_slots_init();
     board_init();
-    *((volatile uint32_t *)0x0117C004u) = 221u;
+    hpm_boot_mark_set(HPM_BOOT_STAGE_SCHEDULER_CTOR_END);
     _initialized = false;
 }
 

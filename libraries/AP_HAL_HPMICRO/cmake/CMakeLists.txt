@@ -25,6 +25,8 @@ find_package(hpm-sdk REQUIRED HINTS $ENV{HPM_SDK_BASE})
 project(freertos_hello)
 
 sdk_inc(src)
+# So SDK startup code (initfini.c) can include "hpm_boot_mark.h"
+sdk_inc(..)
 sdk_inc(../../../modules/tinyalloc)
 sdk_src(../../../modules/tinyalloc/tinyalloc.c)
 ## LIBNAME may be a string containing one or more items separated by
