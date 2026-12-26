@@ -103,9 +103,9 @@ void USBVCPDriver::_flush()
             write_data();
         }
         if ((AP_HAL::millis() - t0) > 20) {
-            // Host may not be reading; drop the in-flight claim so later
-            // MAVLink/console TX is not permanently blocked.
-            _transmitting = false;
+            // Host may not be reading: leave the transfer armed (the ISR
+            // owns _transmitting) and just stop waiting, otherwise a
+            // re-armed IN would duplicate the bytes already on the wire.
             break;
         }
     }
@@ -131,7 +131,10 @@ uint32_t USBVCPDriver::_available()
     if (!_initialized) {
         return 0;
     }
-    return _readbuf.available();
+    taskENTER_CRITICAL();
+    const uint32_t ret = _readbuf.available();
+    taskEXIT_CRITICAL();
+    return ret;
 }
 
 uint32_t USBVCPDriver::txspace()
@@ -150,7 +153,10 @@ ssize_t  USBVCPDriver::_read(uint8_t *buffer, uint16_t count)
         return -1;
     }
 
+    // the OUT endpoint callback runs in the USB ISR and fills _readbuf
+    taskENTER_CRITICAL();
     const uint32_t ret = _readbuf.read(buffer, count);
+    taskEXIT_CRITICAL();
     if (ret == 0) {
         return 0;
     }
@@ -169,18 +175,6 @@ void  USBVCPDriver::_timer_tick(void)
     if (!_initialized) {
         return;
     }
-    // Recover from stalled IN transfers (common when host opens late / no reader).
-    static uint32_t tx_start_ms;
-    if (_transmitting) {
-        if (tx_start_ms == 0) {
-            tx_start_ms = AP_HAL::millis();
-        } else if ((AP_HAL::millis() - tx_start_ms) > 50) {
-            _transmitting = false;
-            tx_start_ms = 0;
-        }
-    } else {
-        tx_start_ms = 0;
-    }
     read_data();
     write_data();
 }
@@ -195,25 +189,36 @@ void USBVCPDriver::read_data()
  */
 void USBVCPDriver::write_data()
 {
-    if (_transmitting) {
-        return;
-    }
     // Wait until the host has configured the device. Do not require DTR:
     // VMware/some GCS paths never deliver SET_CONTROL_LINE_STATE.
     if (!usb_configured) {
         return;
     }
 
-    // Peek at bytes in buffer without consuming them
-    _buffer_avalable = _writebuf.peekbytes(_buffer, sizeof(_buffer));
-    
-    if (_buffer_avalable > 0) {
-        
-        memcpy(&write_buffer[0], _buffer, _buffer_avalable);
-
-        usbd_ep_start_write(0, CDC_IN_EP, &write_buffer[0], _buffer_avalable);
-        _transmitting = true;
+    // _transmitting is shared with the IN-complete ISR, so decide and arm
+    // the endpoint with interrupts masked to avoid two concurrent transfers.
+    taskENTER_CRITICAL();
+    if (_transmitting) {
+        taskEXIT_CRITICAL();
+        return;
     }
+
+    // Peek at bytes in buffer without consuming them. _buffer_avalable must
+    // be published before the transfer is started: the ISR reads it.
+    const uint32_t n = _writebuf.peekbytes(_buffer, sizeof(_buffer));
+    _buffer_avalable = n;
+    if (n == 0) {
+        taskEXIT_CRITICAL();
+        return;
+    }
+    memcpy(&write_buffer[0], _buffer, n);
+    _transmitting = true;
+    if (usbd_ep_start_write(0, CDC_IN_EP, &write_buffer[0], n) < 0) {
+        // endpoint not enabled yet (enumeration in progress); the next
+        // timer tick will retry
+        _transmitting = false;
+    }
+    taskEXIT_CRITICAL();
 }
 
 /**
@@ -231,8 +236,10 @@ size_t USBVCPDriver::_write(const uint8_t *buffer, size_t size)
 
     _write_mutex.take_blocking();
 
-    // Write data to USB VCP buffer
-    size_t ret = _writebuf.write(buffer, size);
+    // the IN-complete ISR advances _writebuf, so serialise against it
+    taskENTER_CRITICAL();
+    const size_t ret = _writebuf.write(buffer, size);
+    taskEXIT_CRITICAL();
 
     _write_mutex.give();
     return ret;
@@ -244,7 +251,9 @@ bool USBVCPDriver::_discard_input()
         return false;
     }
 
+    taskENTER_CRITICAL();
     _readbuf.clear();
+    taskEXIT_CRITICAL();
 
     return true;
 }
@@ -380,12 +389,18 @@ static void usbd_event_handler(uint8_t busid, uint8_t event)
     case USBD_EVENT_RESET:
         usb_configured = false;
         dtr_enable = false;
+        if (USBVCPDriver::get_singleton() != nullptr) {
+            USBVCPDriver::get_singleton()->_transmitting = false;
+        }
         break;
     case USBD_EVENT_CONNECTED:
         break;
     case USBD_EVENT_DISCONNECTED:
         usb_configured = false;
         dtr_enable = false;
+        if (USBVCPDriver::get_singleton() != nullptr) {
+            USBVCPDriver::get_singleton()->_transmitting = false;
+        }
         break;
     case USBD_EVENT_RESUME:
         break;
@@ -394,6 +409,11 @@ static void usbd_event_handler(uint8_t busid, uint8_t event)
     case USBD_EVENT_CONFIGURED:
         /* setup first out ep read transfer */
         usb_configured = true;
+        /* endpoints were re-initialised: forget any in-flight IN transfer so
+           the TX pump can re-arm it */
+        if (USBVCPDriver::get_singleton() != nullptr) {
+            USBVCPDriver::get_singleton()->_transmitting = false;
+        }
         read_buffer_index = 0;
         usbd_ep_start_read(busid, CDC_OUT_EP, &read_buffer[0][0], usbd_get_ep_mps(busid, CDC_OUT_EP));
         break;
@@ -413,7 +433,10 @@ void usbd_cdc_acm_bulk_out(uint8_t busid, uint8_t ep, uint32_t nbytes)
 
     read_buffer_index = (index == 0) ? 1 : 0;
     USBVCPDriver *instance = USBVCPDriver::get_singleton();
+    /* _readbuf is also read by _read()/_available() in task context */
+    const uint32_t irq = portSET_INTERRUPT_MASK_FROM_ISR();
     instance->_readbuf.write(&read_buffer[index][0], nbytes);
+    portCLEAR_INTERRUPT_MASK_FROM_ISR(irq);
     usbd_ep_start_read(busid, ep, &read_buffer[read_buffer_index][0], usbd_get_ep_mps(busid, ep));
 }
 
@@ -425,14 +448,22 @@ void usbd_cdc_acm_bulk_in(uint8_t busid, uint8_t ep, uint32_t nbytes)
         /* send zlp */
         usbd_ep_start_write(busid, ep, NULL, 0);
     } else {
+        /* _writebuf is also written by _write() in task context */
+        const uint32_t irq = portSET_INTERRUPT_MASK_FROM_ISR();
         instance->_writebuf.advance(instance->_buffer_avalable);
-        
-        instance->_buffer_avalable = instance->_writebuf.peekbytes(instance->_buffer, sizeof(instance->_buffer));
-        if (instance->_buffer_avalable > 0) {
-            memcpy(&write_buffer[0], instance->_buffer, instance->_buffer_avalable);
-            usbd_ep_start_write(busid, ep, &write_buffer[0], instance->_buffer_avalable);
+        const uint32_t avail = instance->_writebuf.peekbytes(instance->_buffer, sizeof(instance->_buffer));
+        instance->_buffer_avalable = avail;
+        if (avail > 0) {
+            memcpy(&write_buffer[0], instance->_buffer, avail);
         } else {
             instance->_transmitting = false;
+        }
+        portCLEAR_INTERRUPT_MASK_FROM_ISR(irq);
+        if (avail > 0) {
+            if (usbd_ep_start_write(busid, ep, &write_buffer[0], avail) < 0) {
+                /* endpoint gone (reset/disconnect) */
+                instance->_transmitting = false;
+            }
         }
     }
 }
