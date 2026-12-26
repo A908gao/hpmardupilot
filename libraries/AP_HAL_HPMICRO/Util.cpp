@@ -73,19 +73,33 @@ void* Util::malloc_type(size_t size, AP_HAL::Util::Memory_Type mem_type)
 {
     void *p = nullptr;
     if (mem_type == AP_HAL::Util::MEM_DMA_SAFE) {
-        p = ta_alloc(size);
+        // ArduPilot requires malloc_type() to return zeroed memory (same as the
+        // AP_HAL::Util default calloc(1,size) and ChibiOS malloc_flags memset).
+        p = ta_calloc(size, 1);
         if (p == nullptr) {
             hpmhal.console->printf("Util: ta_alloc failed for %u bytes\n", (unsigned)size);
         }
         return p;
     }
 
-    // FAST = normal/freeRTOS heap allocation
+    // FAST = normal/freeRTOS heap allocation (must be zeroed, see above)
     if (mem_type == AP_HAL::Util::MEM_FAST) {
         p = pvPortMalloc(size);
         if (p == nullptr) {
             hpmhal.console->printf("Util: pvPortMalloc failed for %u bytes\n", (unsigned)size);
+            return nullptr;
         }
+        memset(p, 0, size);
+        return p;
+    }
+
+    // MEM_FILESYSTEM: no dedicated FS-safe region; use the normal heap.
+    if (mem_type == AP_HAL::Util::MEM_FILESYSTEM) {
+        p = pvPortMalloc(size);
+        if (p == nullptr) {
+            return nullptr;
+        }
+        memset(p, 0, size);
         return p;
     }
 
@@ -104,7 +118,8 @@ void Util::free_type(void *ptr, size_t size, AP_HAL::Util::Memory_Type mem_type)
     }
 
     // FAST = normal/freeRTOS heap free
-    if (mem_type == AP_HAL::Util::MEM_FAST) {
+    if (mem_type == AP_HAL::Util::MEM_FAST ||
+        mem_type == AP_HAL::Util::MEM_FILESYSTEM) {
         vPortFree(ptr);
         return;
     }
