@@ -84,8 +84,20 @@ void UARTDriver::_begin(uint32_t b, uint16_t rxS, uint16_t txS)
         } else {
             flush();
             config.src_freq_in_hz = clock_get_frequency(uart_desc[uart_num].clk);
-            uart_set_baudrate(p, b, config.src_freq_in_hz);
-
+            /*
+             * uart_set_baudrate() temporarily sets LCR.DLAB=1. While DLAB is
+             * set, reads of RBR return DLL and LSR.DR never clears, so a UART
+             * RX interrupt landing in that window spins forever in uart_isr()
+             * (interrupts stay disabled -> whole FC hangs). Mask the RX IRQ
+             * across the change, and make sure DLAB cannot stay set (the SDK
+             * returns early without clearing it when the baud cannot be
+             * generated).
+             */
+            uart_disable_irq(p, uart_intr_rx_data_avail_or_timeout);
+            if (uart_set_baudrate(p, b, config.src_freq_in_hz) != status_success) {
+                p->LCR &= ~UART_LCR_DLAB_MASK;
+            }
+            uart_enable_irq(p, uart_intr_rx_data_avail_or_timeout);
         }
     }
     _baudrate = b;
@@ -185,8 +197,11 @@ void UARTDriver::read_data()
     if (!_initialized) {
         return;
     }
-    // Read data from UART to buffer
-    while (uart_check_status(base, uart_stat_data_ready)) {
+    // Read data from UART to buffer (bounded — see uart_isr())
+    for (uint32_t n = 0; n < 64; n++) {
+        if (!uart_check_status(base, uart_stat_data_ready)) {
+            break;
+        }
         uint8_t byte;
         byte = uart_read_byte(base);
         _readbuf.write(&byte, 1);
@@ -310,7 +325,14 @@ void uart_isr(uint8_t num)
     
     // Handle receive data available interrupt
     if (irq_id == uart_intr_id_rx_data_avail) {
-        while (uart_check_status(ins->base, uart_stat_data_ready)) {
+        /*
+         * Bounded drain: never spin forever inside the ISR if DR never clears
+         * (e.g. LCR.DLAB left set) — that would freeze the whole FC.
+         */
+        for (uint32_t n = 0; n < 64; n++) {
+            if (!uart_check_status(ins->base, uart_stat_data_ready)) {
+                break;
+            }
             uint8_t byte;
             byte = uart_read_byte(ins->base);
             ins->_readbuf.write(&byte, 1);
