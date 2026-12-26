@@ -24,25 +24,39 @@
 
 extern const AP_HAL::HAL& hal;
 
-AP_ESC_Telem_Backend::AP_ESC_Telem_Backend() {
-    _frontend = AP_ESC_Telem::_singleton;
-#if !APM_BUILD_TYPE(APM_BUILD_UNKNOWN)
-    // we allow for no frontend in example fw and tools to make it
-    // possible to run them on hardware with IOMCU
+AP_ESC_Telem_Backend::AP_ESC_Telem_Backend()
+    : _frontend(AP_ESC_Telem::get_singleton())
+{
+    // AP_ESC_Telem lives inside AP_Vehicle, which may not be constructed yet
+    // when a backend is created during static initialisation (e.g. the
+    // AP_IOMCU instance in the HAL); the frontend is resolved lazily in
+    // frontend() when that is the case.
+}
+
+// return the AP_ESC_Telem frontend, resolving it on first use
+AP_ESC_Telem &AP_ESC_Telem_Backend::frontend()
+{
     if (_frontend == nullptr) {
-        AP_HAL::panic("No ESC frontend");
-    }
+        _frontend = AP_ESC_Telem::get_singleton();
+#if !APM_BUILD_TYPE(APM_BUILD_UNKNOWN)
+        // we allow for no frontend in example fw and tools to make it
+        // possible to run them on hardware with IOMCU
+        if (_frontend == nullptr) {
+            AP_HAL::panic("No ESC frontend");
+        }
 #endif
+    }
+    return *_frontend;
 }
 
 // callback to update the rpm in the frontend, should be called by the driver when new data is available
 void AP_ESC_Telem_Backend::update_rpm(const uint8_t esc_index, const float new_rpm, const float error_rate) {
-    _frontend->update_rpm(esc_index, new_rpm, error_rate);
+    frontend().update_rpm(esc_index, new_rpm, error_rate);
 }
 
 // callback to update the data in the frontend, should be called by the driver when new data is available
 void AP_ESC_Telem_Backend::update_telem_data(const uint8_t esc_index, const TelemetryData& new_data, const uint16_t data_present_mask) {
-    _frontend->update_telem_data(esc_index, new_data, data_present_mask);
+    frontend().update_telem_data(esc_index, new_data, data_present_mask);
 }
 
 /*

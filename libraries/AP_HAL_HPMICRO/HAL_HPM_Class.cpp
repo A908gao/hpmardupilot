@@ -36,22 +36,8 @@ static HPMicro::UARTDriver serial6Driver(7); // EXT2    UART1
 static HPMicro::UARTDriver serial7Driver(0); // RC/IO   UART5
 #if HAL_WITH_IO_MCU
 #include <AP_IOMCU/AP_IOMCU.h>
-#include <new>
-/*
- * AP_IOMCU derives from AP_ESC_Telem_Backend, whose constructor panics when
- * AP_ESC_Telem::_singleton is still null. Copter/AP_Vehicle constructs
- * esc_telem later in .init_array, and this HAL translation unit currently
- * runs first, so iomcu must be constructed after those vehicle objects.
- * Other TUs still link against the global `iomcu` symbol.
- */
-extern "C" {
-alignas(AP_IOMCU) unsigned char iomcu[sizeof(AP_IOMCU)];
-void hpm_construct_iomcu(void)
-{
-    new (iomcu) AP_IOMCU(serial7Driver);
-    *((volatile uint32_t *)0x0117C004u) = 210u;
-}
-}
+// Same as the ChibiOS HAL: a plain global IOMCU instance on the RC/IO UART.
+AP_IOMCU iomcu(serial7Driver);
 #endif
 static Empty::UARTDriver serial8Driver;
 // UART0 debug (uart_desc[1]) — SERIAL9 when USB owns SERIAL0

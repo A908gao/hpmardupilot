@@ -81,6 +81,10 @@ protected:
     void update_telem_data(const uint8_t esc_index, const TelemetryData& new_data, const uint16_t data_present_mask);
 
 private:
+    // the AP_ESC_Telem frontend may not exist yet when a backend is
+    // constructed during static initialisation; resolve it lazily
+    AP_ESC_Telem &frontend(void);
+
     AP_ESC_Telem* _frontend;
 };
 
