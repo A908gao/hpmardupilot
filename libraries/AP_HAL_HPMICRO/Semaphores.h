@@ -14,6 +14,12 @@
 #include <FreeRTOS.h>
 #include <semphr.h>
 
+/*
+ * Canard builds static arrays of HAL_Semaphore (HandlerList::sem[N]).
+ * Creating FreeRTOS mutexes in those C++ static constructors races the
+ * heap/scheduler and hard-faulted once CANARD_NUM_HANDLERS grew to 3.
+ * Construction only clears the handle; the mutex is created on first use.
+ */
 class HPMicro::Semaphore : public AP_HAL::Semaphore
 {
 public:
@@ -25,7 +31,8 @@ public:
 
     bool check_owner();
 protected:
-    void*  handle;
+    void ensure_created();
+    SemaphoreHandle_t handle;
 };
 
 class HPMicro::BinarySemaphore : public AP_HAL::BinarySemaphore {
@@ -41,6 +48,7 @@ public:
     void signal_ISR(void) override;
 
 protected:
+    void ensure_created();
     SemaphoreHandle_t _sem;
+    bool _initial_state;
 };
-
