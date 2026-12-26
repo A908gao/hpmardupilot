@@ -61,6 +61,19 @@ void c_startup(void)
     extern uint8_t __ardupilot_init_start__[], __ardupilot_init_end__[];
     extern uint8_t __cpu1_slv_start__[], __cpu1_slv_end__[];
 
+    /*
+     * Drop D-cache for section init (I-cache stays on for XIP). Proven path
+     * to stage=14 with tiny ILM vectors; AXI BSS zero is write-only so still
+     * fast enough without D-cache.
+     *
+     * Do this BEFORE touching the boot marks: l1c_dc_disable() neither writes
+     * back nor invalidates, so a mark line dirtied before the disable stayed
+     * in the cache and shadowed the writes done with the cache off once it
+     * was re-enabled (this lost the CSTARTUP_DONE flag).
+     */
+    l1c_dc_disable();
+    l1c_dc_invalidate_all();
+
     if (hpm_boot_mark.magic == HPM_BOOT_MARK_MAGIC) {
         hpm_boot_mark.prev_stage = hpm_boot_mark.stage;
         hpm_boot_mark.prev_size = hpm_boot_mark.size;
@@ -73,13 +86,6 @@ void c_startup(void)
     }
     hpm_boot_mark.magic = HPM_BOOT_MARK_MAGIC;
     hpm_boot_mark_set(HPM_BOOT_STAGE_CSTARTUP_BEGIN);
-
-    /*
-     * Drop D-cache for section init (I-cache stays on for XIP). Proven path
-     * to stage=14 with tiny ILM vectors; AXI BSS zero is write-only so still
-     * fast enough without D-cache.
-     */
-    l1c_dc_disable();
     hpm_boot_mark_set(HPM_BOOT_STAGE_DCACHE_OFF);
 
 #if defined(FLASH_XIP) || defined(FLASH_UF2)
@@ -155,4 +161,6 @@ void c_startup(void)
     hpm_boot_mark_flag(HPM_BOOT_FLAG_CSTARTUP_DONE);
 
     l1c_dc_enable();
+    /* drop anything cached before the disable so the boot marks stay coherent */
+    l1c_dc_invalidate_all();
 }
