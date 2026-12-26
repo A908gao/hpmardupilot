@@ -54,9 +54,11 @@ void USBVCPDriver::_begin(uint32_t b, uint16_t rxS, uint16_t txS)
     (void)rxS;
     (void)txS;
     if (_serial_num == 0) {
+        *((volatile uint32_t *)0x0117C004u) = 230u;
         board_init_usb((USB_Type *)HPM_USB0);
         intc_set_irq_priority(IRQn_USB0, 2);
         cdc_acm_init(0, (uint32_t)HPM_USB0);
+        *((volatile uint32_t *)0x0117C004u) = 231u;
     } else if (_serial_num == 1) {
         board_init_usb((USB_Type *)HPM_USB1);
         intc_set_irq_priority(IRQn_USB1, 2);
