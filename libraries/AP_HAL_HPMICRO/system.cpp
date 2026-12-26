@@ -20,13 +20,15 @@ namespace AP_HAL
 
 void panic(const char *errormsg, ...)
 {
-    hal_hpm.console->printf("PANIC: %s", errormsg);
-    hal_hpm.console->flush();
+    if (hal_hpm.console != nullptr) {
+        hal_hpm.console->printf("PANIC: %s", errormsg);
+        hal_hpm.console->flush();
+    }
     // Cast the generic Scheduler pointer to HPMicro specific implementation
     HPMicro::Scheduler *hpm_scheduler = static_cast<HPMicro::Scheduler *>(hal_hpm.scheduler);
-    
-    // Lock the scheduler
-    hpm_scheduler->osalSysLock();
+    if (hpm_scheduler != nullptr) {
+        hpm_scheduler->osalSysLock();
+    }
     while (1) {}
 }
 
