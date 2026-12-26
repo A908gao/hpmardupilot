@@ -67,7 +67,7 @@
 }
 #define HAL_HPM_FMU_PWM_MAP 1
 
-#define NUM_SERVO_CHANNELS    8
+#define NUM_SERVO_CHANNELS    16
 
 #define AP_BATT_MONITOR_MAX_INSTANCES 3
 // GPIO36
@@ -99,6 +99,9 @@
  * Target value when stable: 225 = Board|DroneCAN|NCP5623_Ext|NCP5623_Int.
  */
 #define DEFAULT_NTF_LED_TYPES Notify_LED_Board
+#ifndef HAL_BUZZER_PIN
+#define HAL_BUZZER_PIN 5
+#endif
 // #define AP_FEATURE_BOARD_DETECT 1
 /* Keep other I2C mag drivers off; IIS2MDC enabled explicitly above */
 #define AP_COMPASS_I2C_BACKEND_DEFAULT_ENABLED 0

@@ -35,19 +35,21 @@ define DEFAULT_SERIAL5_BAUD            57600
 # SERIAL6 = EXTERNAL2 (UART1) — open as MAVLink for bring-up
 define DEFAULT_SERIAL6_PROTOCOL        SerialProtocol_MAVLink2
 define DEFAULT_SERIAL6_BAUD            57600
-# SERIAL7 = UART5 RC/IO — IOMCU off, open UART so pinmux/irq/buffers init
-define DEFAULT_SERIAL7_PROTOCOL        SerialProtocol_MAVLink2
-define DEFAULT_SERIAL7_BAUD            1500000
+# SERIAL7 = UART5 RC/IO — owned by AP_IOMCU (keep None in SerialManager)
+define DEFAULT_SERIAL7_PROTOCOL        SerialProtocol_None
+define DEFAULT_SERIAL7_BAUD            115200
 # SERIAL8 = Empty placeholder (no HW)
 define DEFAULT_SERIAL8_PROTOCOL        SerialProtocol_None
 define DEFAULT_SERIAL8_BAUD            57600
-# SERIAL9 = UART0 DEBUG (USB owns SERIAL0)
-define DEFAULT_SERIAL9_PROTOCOL        SerialProtocol_MAVLink2
+# SERIAL9 = UART0 DEBUG (USB owns SERIAL0) — leave None so NET/GCS slots free
+define DEFAULT_SERIAL9_PROTOCOL        SerialProtocol_None
 define DEFAULT_SERIAL9_BAUD            115200
 
-# IOMCU on UART5 PD06/PD07 — temporarily disabled (SERIAL7 used as UART above)
-define HAL_WITH_IO_MCU                 0
+# Full AP_IOMCU on UART5 / SERIAL7; BRD_IO_ENABLE=2 skips ROMFS FW update
+define HAL_WITH_IO_MCU                 1
 define HAL_HPM_IOMCU_PROBE             0
+define HAL_UART_IOMCU_IDX              7
+define HAL_HPM_IOMCU_INIT              1
 
 # Ethernet: ENET0 RMII + LAN8742A (stack word fix freed heap for tcpip_thread)
 # MemGuard thresholds live in MemGuard.h (HAL_HPM_HEAP_* / HAL_HPM_STACK_*)
@@ -68,8 +70,9 @@ define AP_FILESYSTEM_FILE_WRITING_ENABLED  1
 define HAL_LOGGING_ENABLED            1
 define HAL_LOGGING_FILESYSTEM_ENABLED 1
 define HAL_LOGGING_DATAFLASH_ENABLED 0
-define HAL_LOGGING_MAVLINK_ENABLED 0
-define HAL_LOGGING_BACKENDS_DEFAULT 2
+define HAL_LOGGING_MAVLINK_ENABLED 1
+# FILESYSTEM|MAVLINK (was wrongly 2=MAVLINK-only while MAVLink logging was off)
+define HAL_LOGGING_BACKENDS_DEFAULT 3
 
 # ========== SERIAL ==========
 # NOTE: Order = uart_desc[] index used by UARTDriver(n). Last field is HW UART
@@ -105,19 +108,25 @@ HPMICRO_SERIAL HPM_UART6 clock_uart6 IOC_PAD_PC27 IOC_PAD_PC28 IOC_PC27_FUNC_CTL
 # UART1 - EXTERNAL2 UART (uart_desc[7] -> SERIAL6)
 HPMICRO_SERIAL HPM_UART1 clock_uart1 IOC_PAD_PC18 IOC_PAD_PC19 IOC_PC18_FUNC_CTL_UART1_RXD IOC_PC19_FUNC_CTL_UART1_TXD 0 0 0 0 IRQn_UART1 1
 
-# ========== CAN (schematic: 飞控CAN1=MCU CAN1, 飞控CAN2=MCU CAN2) ==========
-# DF40 nets CAN1_TXD/RXD → PA20/PA19 (HPM CAN1); CAN2_TXD/RXD → PA25/PA24 (HPM CAN2)
-# No FMU↔底板 CAN0. P1/D1 and P2/D2 are independent DroneCAN stacks.
+# ========== CAN (schematic: 3 buses to baseboard; MCU CAN0 not routed) ==========
+# CAN1_TXD/RXD → PA20/PA19 (HPM CAN1)  standard Pixhawk base CAN1
+# CAN2_TXD/RXD → PA25/PA24 (HPM CAN2)  standard Pixhawk base CAN2
+# CAN3_TX/RX   → PA30/PA29 (HPM CAN3)  DF40 40/42 — needs non-Pix baseboard
+# Logical P1/P2/P3 → physical MCU CAN1/CAN2/CAN3
 CAN_ORDER 1 IOC_PAD_PA19 IOC_PAD_PA20 IOC_PA19_FUNC_CTL_CAN1_RXD 0 0 IOC_PA20_FUNC_CTL_CAN1_TXD 0 0 IRQn_CAN1 clock_can1
 CAN_ORDER 2 IOC_PAD_PA24 IOC_PAD_PA25 IOC_PA24_FUNC_CTL_CAN2_RXD 0 0 IOC_PA25_FUNC_CTL_CAN2_TXD 0 0 IRQn_CAN2 clock_can2
-define HAL_MAX_CAN_PROTOCOL_DRIVERS 2
+CAN_ORDER 3 IOC_PAD_PA29 IOC_PAD_PA30 IOC_PA29_FUNC_CTL_CAN3_RXD 0 0 IOC_PA30_FUNC_CTL_CAN3_TXD 0 0 IRQn_CAN3 clock_can3
+define HAL_MAX_CAN_PROTOCOL_DRIVERS 3
 # Per-driver Canard pool (independent of UART/I2C/NET heaps)
 define DRONECAN_NODE_POOL_SIZE 4096
 # Independent stacks (bytes); Scheduler maps UART/I2C/CAN/NET to COMM_PRIO
 define DRONECAN_STACK_SIZE 4096
 define HPM_NETWORK_STACK_BYTES 4096
 define AP_NETWORKING_PORT_STACK_SIZE 2048
-define CANARD_NUM_HANDLERS 2
+# FTP worker needs room for @SYS/threads.txt (TaskStatus scan)
+define HAL_GCS_FTP_STACK_SIZE 4096
+# Must match HAL_MAX_CAN_PROTOCOL_DRIVERS for Canard HandlerList sem[] 
+define CANARD_NUM_HANDLERS 3
 
 # ========== SPI ==========
 # SPI2 - ICM45686 on-board IMU (bus 0)
@@ -172,7 +181,7 @@ HPMICRO_RCOUT IOC_PAD_PC09 10
 HPMICRO_RCOUT IOC_PAD_PC08 11
 
 # ========== GPIO ==========
-# Safety switch input
+# Safety switch input (active-high press, Pixhawk6X-style)
 HPMICRO_GPIO 0 IOC_PAD_PC16 true 0 0 nullptr
 # Safety switch LED output
 HPMICRO_GPIO 1 IOC_PAD_PC15 true 0 1 nullptr
@@ -182,11 +191,21 @@ HPMICRO_GPIO 2 IOC_PAD_PB12 true 0 2 nullptr
 HPMICRO_GPIO 3 IOC_PAD_PB09 true 0 3 nullptr
 # RGB LED - Blue (PB05)
 HPMICRO_GPIO 4 IOC_PAD_PB05 true 0 4 nullptr
-# Buzzer
+# Buzzer (active GPIO; AP_Notify Buzzer backend)
 HPMICRO_GPIO 5 IOC_PAD_PC25 true 0 5 nullptr
 # Ethernet PHY 3V3 enable (VDD_3V3_ETH_EN)
 HPMICRO_GPIO 6 IOC_PAD_PC13 true 0 6 nullptr
 define HAL_GPIO_ETH_ENABLE 6
+
+# Safety / buzzer (logical HAL GPIO numbers above) — parity with Pixhawk6X FMU pins
+define HAL_GPIO_SAFETY_IN 0
+define HAL_GPIO_LED_SAFETY 1
+define HAL_HAVE_SAFETY_SWITCH 1
+define BOARD_SAFETY_ENABLE_DEFAULT 1
+define HAL_BUZZER_PIN 5
+define HAL_BUZZER_ON 1
+# BRD_OPTIONS: enable watchdog like ChibiOS H7 boards
+define HAL_BRD_OPTIONS_DEFAULT 1
 
 # ========== Other defines ==========
 define HAL_USE_ADC 1
@@ -196,6 +215,8 @@ define ALLOW_ARM_NO_COMPASS
 define AP_RCPROTOCOL_ENABLED       1
 define AP_MOTORS_FRAME_DEFAULT_ENABLED 0
 define AP_MOTORS_FRAME_QUAD_ENABLED 1
+# 4MB on-chip flash (HPM6754IAN2)
+define HAL_PROGRAM_SIZE_LIMIT_KB 4096
 
 # Parameter storage on FM25V02A FRAM (SPI0), not XPI NOR flash
 define HAL_WITH_RAMTRON 1
