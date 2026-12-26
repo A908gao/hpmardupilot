@@ -61,90 +61,42 @@ SECTIONS
     } > FLASH
 
     __vector_load_addr__ = ADDR(.start) + SIZEOF(.start);
+    /*
+     * ILM vectors ONLY — no hot-code mirror. The old ~150KB XIP→ILM blob
+     * (HAL + FreeRTOS + EKF snippets) reset-loops in c_startup stage2 once
+     * HAL_WITH_IO_MCU enlarges the image. Trap/IRQ stubs stay in ILM; the
+     * rest (incl. FreeRTOS) runs from FLASH .text via XIP.
+     */
     .vectors ORIGIN(ILM) : AT(__vector_load_addr__) {
         . = ALIGN(8);
         __vector_ram_start__ = .;
         KEEP(*(.vector_table))
         KEEP(*(.isr_vector))
         KEEP(*(.isr_vector.*))
-        *(.text.spi*)
-        *(.text.uart*)
-        *(.text.hpm*)
-        *(.text.dma*)
-        *(.text.*UART*)
-        *(.text.*SPIDevice*)
-        *(.text.*DeviceBus*)
-        *(.text.*GPIO*)
-        *(.text.*HAL_HPM_Class*)
-        *(.text.*I2CDevice*)
-        *(.text.*Profile*)
-        *(.text.*RCInput*)
-        *(.text.*RCOutput*)
-        *(.text.*Scheduler*)
-        *(.text.*Storage*)
-        *(.text.*Util*)
-        *(.text.*AnalogIn*)
-        *(.text.*pwm*)
-        *(.text.*adc*)
-        *(.text.*setWindMagStateLearningMode*)
-        *(.text.*updateFilterStatus*)
-        *(.text.*setAidingMode*)
-        /* *(.text.*Log_Write*)*/
-        *(.text.*FuseMagnetometer*)
-        *(.text.*FuseDeclination*)
-        /* *(.text.*fuseEulerYaw*) */
-        *(.text.*UpdateFilter*)
-        /* *(.text.*controlMagYawReset*) */
-        /* *(.text.*SelectMagFusion*) */
-        /* *(.text.*readGpsData*) */
-        /* *(.text.*readMagData*) */
-        *(.text.*readIMUData*)
-        /* *(.text.*FuseOptFlow*) */
-        /* *(.text.*EstimateTerrainOff*) */
-        /* *(.text.*selectHeight*) */
-        /* *(.text.*FuseBodyVel*) */
-        
-        /* FreeRTOS port only — do NOT use *port*.o* (matches AP_Networking_port) */
-        Semaphores*.o* timers*.o* queue*.o* list*.o* event_groups*.o* tasks*.o* port.c*.o* hpm_port*.o* portASM*.o* lib_a*.o*(.text)
-        Semaphores*.o* timers*.o* queue*.o* list*.o* event_groups*.o*  tasks*.o* port.c*.o* hpm_port*.o* portASM*.o* lib_a*.o*(.text*)
         . = ALIGN(8);
         __vector_ram_end__ = .;
     } > ILM
     __ardupilot_load_addr__ = __vector_load_addr__ + SIZEOF(.vectors);
+    /*
+     * Hot-mirror disabled entirely on fmuv6x_hpm: even a shrunk ~85KB
+     * XIP→AXI .ardupilot copy (mavlink/Attitude) still WDT/resets in
+     * c_startup stage10 once HAL_WITH_IO_MCU is linked. Keep section as
+     * an empty placeholder so startup symbols stay valid; code runs via
+     * FLASH .text XIP.
+     */
     .ardupilot ORIGIN(AXI_SRAM) : AT(__ardupilot_load_addr__) {
         . = ALIGN(8);
         __ardupilot_ram_start__ = .;
-        KEEP(*(.text.*mavlink*))
-        Attitude*.o*(.text)
-        AP_[A-N]*.o*(.text*)
-        Attitude*.o*(.text*)
-        AP_[A-N]*.o*(.text*)
-        Semaphores*.o*(.text)
-        timers*.o*(.text)
-        queue*.o*(.text)
-        list*.o*(.text)
-        event_groups*.o*(.text)
-        tasks*.o*(.text)
-        port.c*.o*(.text)
-        hpm_port*.o*(.text)
-        portASM*.o*(.text)
-        lib_a*.o*(.text)
-        Semaphores*.o*(.text*)
-        timers*.o*(.text*)
-        queue*.o*(.text*)
-        list*.o*(.text*)
-        event_groups*.o*(.text*)
-        tasks*.o*(.text*)
-        port.c*.o*(.text*)
-        hpm_port*.o*(.text*)
-        portASM*.o*(.text*)
-        lib_a*.o*(.text*)
-        . = ALIGN(8);
         __ardupilot_ram_end__ = .;
     } > AXI_SRAM
 
     __ardupilot_data_load_addr__ = __vector_load_addr__ + SIZEOF(.vectors) + SIZEOF(.ardupilot);
-    .ardupilot_init : AT(__ardupilot_data_load_addr__) {
+    /*
+     * Keep hot rodata in FLASH (VMA=LMA). The old DLM mirror required a
+     * ~130KB XIP→DLM copy in c_startup stage4 that still reset-loops with
+     * HAL_WITH_IO_MCU. XIP access is fine for var_info / tables.
+     */
+    .ardupilot_init __ardupilot_data_load_addr__ : AT(__ardupilot_data_load_addr__) {
         . = ALIGN(8);
         __ardupilot_init_start__ = .;
         Parameters*.o*(.rodata)
@@ -209,7 +161,7 @@ SECTIONS
         lib_a*.o*(.srodata*)
         . = ALIGN(8);
         __ardupilot_init_end__ = .;
-    } > DLM
+    } > FLASH
 
     .text (__ardupilot_data_load_addr__ + SIZEOF(.ardupilot_init)) : {
         . = ALIGN(8);
@@ -353,6 +305,8 @@ SECTIONS
         PROVIDE(__ramfunc_end__ = .);
     } > ILM
 
+
+
     __tdata_load_addr__ = etext + SIZEOF(.data) + SIZEOF(.fast);
     .tdata : AT(__tdata_load_addr__) {
         . = ALIGN(8);
@@ -399,8 +353,9 @@ SECTIONS
     .cpu1_slv (NOLOAD) : {
         . = ALIGN(8);
         __cpu1_slv_start__ = .;
-        *(.bss.ucHeap)
-        . = ALIGN(8);
+        __heap5_cpu1_start__ = .;
+        __heap5_cpu1_end__ = ORIGIN(CPU1_SLV) + LENGTH(CPU1_SLV);
+        . = __heap5_cpu1_end__;
         __cpu1_slv_end__ = .;
     } > CPU1_SLV
 
@@ -419,18 +374,40 @@ SECTIONS
         __bss_end__ = .;
     } > AXI_SRAM
 
-    .framebuffer (NOLOAD) : {
+    /*
+     * Spare AXI after .bss → heap_5. Do NOT advance '.' to AXI end: AXI and
+     * NONCACHE are contiguous, so '. = ORIGIN+LENGTH' collides with NONCACHE.
+     */
+    __heap5_axi_tail_start__ = ALIGN(ABSOLUTE(_end), 8);
+    __heap5_axi_tail_end__ = ORIGIN(AXI_SRAM) + LENGTH(AXI_SRAM);
+    ASSERT(__heap5_axi_tail_start__ <= __heap5_axi_tail_end__,
+           "AXI .bss overflowed into NONCACHE — shrink statics")
+
+    /*
+     * AXI_SRAM_HI: DeviceBus dedicated WAs, then leftover → heap_5.
+     */
+    .task_device (NOLOAD) : {
         . = ALIGN(8);
+        KEEP(*(.task_device))
+        KEEP(*(.task_device.*))
         KEEP(*(.framebuffer))
         KEEP(*(.framebuffer.*))
         KEEP(*(.axi_sram_hi))
         KEEP(*(.axi_sram_hi.*))
         . = ALIGN(8);
+        __heap5_axi_hi_start__ = .;
     } > AXI_SRAM_HI
+    __heap5_axi_hi_end__ = ORIGIN(AXI_SRAM_HI) + LENGTH(AXI_SRAM_HI);
+    ASSERT(__heap5_axi_hi_start__ <= __heap5_axi_hi_end__,
+           "AXI_HI DeviceBus WA overflowed - shrink HPM_DEVICE_BUS_MAX")
 
+    /*
+     * NONCACHE: USB/ETH DMA objects, then fill remainder as DMA tinyalloc pool
+     * (not FreeRTOS heap — NC in heap_5 previously faulted USB).
+     */
     .noncacheable (NOLOAD) : {
         . = ALIGN(8);
-        KEEP(*(.noncacheable))  /* Legacy sections, kept for backwards compatibility */
+        KEEP(*(.noncacheable))
         KEEP(*(.noncacheable.non_init))
         KEEP(*(.noncacheable.non_init.*))
         __noncacheable_bss_start__ = .;
@@ -438,32 +415,66 @@ SECTIONS
         KEEP(*(.noncacheable.bss.*))
         __noncacheable_bss_end__ = .;
         . = ALIGN(8);
+        __dma_pool_start__ = .;
+        . = ORIGIN(NONCACHEABLE_RAM) + LENGTH(NONCACHEABLE_RAM);
+        __dma_pool_end__ = .;
     } > NONCACHEABLE_RAM
+    ASSERT(__dma_pool_start__ + 4096 <= __dma_pool_end__,
+           "NONCACHE DMA pool too small")
 
+    /* SHARE / AHB / APB leftovers → heap_5 (fill to 100%) */
     .sh_mem (NOLOAD) : {
         KEEP(*(.sh_mem))
         KEEP(*(.sh_mem.*))
+        . = ALIGN(8);
+        __heap5_share_start__ = .;
+        . = ORIGIN(SHARE_RAM) + LENGTH(SHARE_RAM);
+        __heap5_share_end__ = .;
     } > SHARE_RAM
 
     .ahb_sram (NOLOAD) : {
         KEEP(*(.ahb_sram))
         KEEP(*(.ahb_sram.*))
+        . = ALIGN(8);
+        __heap5_ahb_start__ = .;
+        . = ORIGIN(AHB_SRAM) + LENGTH(AHB_SRAM);
+        __heap5_ahb_end__ = .;
     } > AHB_SRAM
 
     .apb_sram (NOLOAD) : {
         KEEP(*(.backup_sram))
         KEEP(*(.backup_sram.*))
+        . = ALIGN(8);
+        __heap5_apb_start__ = .;
+        . = ORIGIN(APB_SRAM) + LENGTH(APB_SRAM);
+        __heap5_apb_end__ = .;
     } > APB_SRAM
 
     .fast_ram (NOLOAD) : {
         . = ALIGN(8);
-        KEEP(*(.fast_ram))  /* Legacy sections, kept for backwards compatibility */
+        KEEP(*(.fast_ram))
         KEEP(*(.fast_ram.non_init))
         KEEP(*(.fast_ram.non_init.*))
         __fast_ram_bss_start__ = .;
         KEEP(*(.fast_ram.bss))
         KEEP(*(.fast_ram.bss.*))
         __fast_ram_bss_end__ = .;
+        . = ALIGN(8);
+    } > DLM
+
+    /* Core APM_* thread stacks (static WA) before pool / newlib / IRQ stack */
+    .task_wa (NOLOAD) : {
+        . = ALIGN(8);
+        KEEP(*(.task_wa))
+        KEEP(*(.task_wa.*))
+        . = ALIGN(8);
+    } > DLM
+
+    /* Shared thread_create pool (CAN/NET/FTP/probes) */
+    .task_pool (NOLOAD) : {
+        . = ALIGN(8);
+        KEEP(*(.task_pool))
+        KEEP(*(.task_pool.*))
         . = ALIGN(8);
     } > DLM
 
@@ -482,6 +493,17 @@ SECTIONS
         PROVIDE (_stack = .);
         PROVIDE (_stack_safe = .);
     } > DLM
+
+    /* DLM slack after IRQ stack → heap_5 (fill DLM to 100%) */
+    .heap5_dlm (NOLOAD) : {
+        . = ALIGN(8);
+        __heap5_dlm_start__ = .;
+        . = ORIGIN(DLM) + LENGTH(DLM);
+        __heap5_dlm_end__ = .;
+    } > DLM
+
+    ASSERT((__heap5_dlm_start__ <= __heap5_dlm_end__),
+           "DLM overflow: shrink HPM_TASK_POOL_SLOTS / WA / HEAP_SIZE")
 
     __noncacheable_start__ = ORIGIN(NONCACHEABLE_RAM);
     __noncacheable_end__ = ORIGIN(NONCACHEABLE_RAM) + LENGTH(NONCACHEABLE_RAM);

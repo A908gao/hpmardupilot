@@ -13,17 +13,28 @@
  * HPM applies a small margin (see HPM_STACK_MARGIN_BYTES) for FreeRTOS TCB
  * habits and historically tighter ISR/driver nesting on this port.
  *
- * Physical regions (see flash_xip_ardupilot.ld):
- *   CPU1_SLV 512KB  — FreeRTOS ucHeap (task stacks + pvPortMalloc)
- *   AXI_SRAM 768KB  — .bss / .ardupilot image (static objects)
- *   NONCACHE 128KB  — USB/ETH DMA (tinyalloc + ENET desc/bufs)
- *   ILM      256KB  — vectors + hot code (NOT for stacks)
- *   DLM      256KB  — fast data
+ * Physical regions (ChibiOS-like fill; see flash_xip_ardupilot.ld):
+ *   CPU1_SLV 512KB  — heap_5
+ *   AXI_SRAM 768KB  — .ardupilot/.bss + .heap_axi_tail → heap_5
+ *   NONCACHE 128KB  — USB/ETH + DMA tinyalloc fill (not heap_5)
+ *   AXI_HI   112KB  — DeviceBus WA + heap_5 fill
+ *   DLM      256KB  — WA/pool/newlib/IRQ + heap_5 slack
+ *   SHARE/AHB/APB   — heap_5 fill
  */
 #pragma once
 
 #include <stdint.h>
 #include "FreeRTOS.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+size_t hpm_heap5_total_bytes(void);
+uint8_t hpm_heap5_is_ready(void);
+void hpm_heap5_init(void);
+#ifdef __cplusplus
+}
+#endif
 
 #ifndef HPM_STACK_MARGIN_BYTES
 /* Extra bytes on top of ChibiOS WA when converting to FreeRTOS words. */
@@ -89,6 +100,11 @@
  *   I2C/SPI  — APM_I2C:n / APM_SPI:n DeviceBus threads
  *   CAN      — apcandrvN (DRONECAN_STACK) + per-driver node pool
  *   Ethernet — network + tcpip_thread + NET_Pn (+ RX/TX rings)
+ *
+ * Task stacks (ChibiOS-style WA, not ucHeap):
+ *   DLM .task_wa / .task_pool — core + thread_create pool
+ *   AXI_HI .task_device — DeviceBus per-bus WA
+ * Heap (CPU1 + AXI_tail + AXI_HI leftover) is for malloc only.
  */
 #ifndef HPM_DRONECAN_STACK_BYTES
 #define HPM_DRONECAN_STACK_BYTES   4096U   /* ChibiOS default without CANFD */
@@ -109,10 +125,30 @@
 #define HPM_NET_PORT_TX_BYTES      2048U
 #endif
 
-/* Static pools (not FreeRTOS heap). */
+/* DMA pool size is linker-defined (__dma_pool_end__ - __dma_pool_start__). */
 #ifndef HPM_DMA_POOL_BYTES
-#define HPM_DMA_POOL_BYTES         (24U * 1024U)  /* tinyalloc in NONCACHEABLE */
+#define HPM_DMA_POOL_BYTES         (64U * 1024U)  /* nominal; actual from LD */
 #endif
+/* Nominal filled heap_5 (CPU1 + AXI leftovers + SHARE/AHB/APB/DLM slack). */
 #ifndef HPM_FREERTOS_HEAP_BYTES
-#define HPM_FREERTOS_HEAP_BYTES    (512U * 1024U) /* CPU1_SLV ucHeap */
+#define HPM_FREERTOS_HEAP_BYTES    (680U * 1024U)
+#endif
+
+/* Nominal reserved stack budget (bytes of WA, excl. FreeRTOS TCB). */
+#ifndef HPM_STACK_BUDGET_CORE_BYTES
+#define HPM_STACK_BUDGET_CORE_BYTES \
+    (HPM_MAIN_STACK_BYTES + HPM_TIMER_STACK_BYTES + HPM_RCOUT_STACK_BYTES + \
+     HPM_RCIN_STACK_BYTES + HPM_UART_STACK_BYTES + HPM_IO_STACK_BYTES + \
+     HPM_STORAGE_STACK_BYTES)
+#endif
+#ifndef HPM_STACK_BUDGET_COMM_BYTES
+/* 2× DeviceBus (SPI+I2C min) + 3×CAN + NET + TCPIP + 4×NET_Pn */
+#define HPM_STACK_BUDGET_COMM_BYTES \
+    (2U * HPM_DEVICE_STACK_BYTES + 3U * HPM_DRONECAN_STACK_BYTES + \
+     HPM_NETWORK_STACK_BYTES + HPM_TCPIP_STACK_BYTES + \
+     4U * HPM_NET_PORT_STACK_BYTES)
+#endif
+#ifndef HPM_STACK_BUDGET_TOTAL_BYTES
+#define HPM_STACK_BUDGET_TOTAL_BYTES \
+    (HPM_STACK_BUDGET_CORE_BYTES + HPM_STACK_BUDGET_COMM_BYTES)
 #endif

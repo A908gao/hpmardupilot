@@ -76,7 +76,13 @@ static Empty::Flash flashDriver;
 static AP_HAL::SIMState xsimstate;
 #endif
 
-ATTR_PLACE_AT_NONCACHEABLE_BSS_WITH_ALIGNMENT(8) static uint8_t noncache_memory_pool[1024*24];
+#include "MemMap.h"
+
+/* NONCACHE remainder after USB/ETH BSS — filled by linker (.noncacheable). */
+extern "C" {
+extern uint8_t __dma_pool_start__[];
+extern uint8_t __dma_pool_end__[];
+}
 
 static const AP_HAL::HAL& hpmhal = AP_HAL::get_HAL();
 
@@ -146,7 +152,8 @@ HAL_HPM::HAL_HPM() :
 void HAL_HPM::run(int argc, char * const argv[], Callbacks* callbacks) const
 {
     ((HPMicro::Scheduler *)scheduler)->set_callbacks(callbacks);
-    utilInstance.malloc_type_init(noncache_memory_pool, sizeof(noncache_memory_pool));
+    const size_t dma_pool_sz = (size_t)(__dma_pool_end__ - __dma_pool_start__);
+    utilInstance.malloc_type_init(__dma_pool_start__, dma_pool_sz);
     scheduler->init();
 }
 

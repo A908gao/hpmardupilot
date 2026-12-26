@@ -223,6 +223,13 @@ SECTIONS
         PROVIDE(__ramfunc_end__ = .);
     } > ILM
 
+    .heap5_ilm (NOLOAD) : {
+        . = ALIGN(8);
+        __heap5_ilm_start__ = .;
+        __heap5_ilm_end__ = ORIGIN(ILM) + LENGTH(ILM);
+        . = __heap5_ilm_end__;
+    } > ILM
+
     __tdata_load_addr__ = etext + SIZEOF(.data) + SIZEOF(.fast);
     .tdata : AT(__tdata_load_addr__) {
         . = ALIGN(8);
@@ -266,11 +273,13 @@ SECTIONS
         . = ALIGN(8);
     } > DLM
 
+    /* Entire Core1 local SRAM via system bus → primary FreeRTOS heap_5 region */
     .cpu1_slv (NOLOAD) : {
         . = ALIGN(8);
         __cpu1_slv_start__ = .;
-        *(.bss.ucHeap)
-        . = ALIGN(8);
+        __heap5_cpu1_start__ = .;
+        __heap5_cpu1_end__ = ORIGIN(CPU1_SLV) + LENGTH(CPU1_SLV);
+        . = __heap5_cpu1_end__;
         __cpu1_slv_end__ = .;
     } > CPU1_SLV
 
@@ -289,6 +298,16 @@ SECTIONS
         __bss_end__ = .;
     } > AXI_SRAM
 
+    /*
+     * Spare AXI after .bss → heap_5. Do NOT advance '.' to AXI end: AXI and
+     * NONCACHE are contiguous, so '. = ORIGIN+LENGTH' collides with NONCACHE.
+     */
+    __heap5_axi_tail_start__ = ALIGN(ABSOLUTE(_end), 8);
+    __heap5_axi_tail_end__ = ORIGIN(AXI_SRAM) + LENGTH(AXI_SRAM);
+    ASSERT(__heap5_axi_tail_start__ <= __heap5_axi_tail_end__,
+           "AXI .bss overflowed into NONCACHE — shrink statics")
+
+    /* Full AXI_SRAM_HI (was unused framebuffer) → heap_5 */
     .framebuffer (NOLOAD) : {
         . = ALIGN(8);
         KEEP(*(.framebuffer))
@@ -296,6 +315,9 @@ SECTIONS
         KEEP(*(.axi_sram_hi))
         KEEP(*(.axi_sram_hi.*))
         . = ALIGN(8);
+        __heap5_axi_hi_start__ = .;
+        __heap5_axi_hi_end__ = ORIGIN(AXI_SRAM_HI) + LENGTH(AXI_SRAM_HI);
+        . = __heap5_axi_hi_end__;
     } > AXI_SRAM_HI
 
     .noncacheable (NOLOAD) : {
@@ -308,21 +330,37 @@ SECTIONS
         KEEP(*(.noncacheable.bss.*))
         __noncacheable_bss_end__ = .;
         . = ALIGN(8);
+        /* Remainder of NONCACHE → heap_5 (DMA-safe overflow) */
+        __heap5_nc_start__ = .;
+        __heap5_nc_end__ = ORIGIN(NONCACHEABLE_RAM) + LENGTH(NONCACHEABLE_RAM);
+        . = __heap5_nc_end__;
     } > NONCACHEABLE_RAM
 
     .sh_mem (NOLOAD) : {
         KEEP(*(.sh_mem))
         KEEP(*(.sh_mem.*))
+        . = ALIGN(8);
+        __heap5_share_start__ = .;
+        __heap5_share_end__ = ORIGIN(SHARE_RAM) + LENGTH(SHARE_RAM);
+        . = __heap5_share_end__;
     } > SHARE_RAM
 
     .ahb_sram (NOLOAD) : {
         KEEP(*(.ahb_sram))
         KEEP(*(.ahb_sram.*))
+        . = ALIGN(8);
+        __heap5_ahb_start__ = .;
+        __heap5_ahb_end__ = ORIGIN(AHB_SRAM) + LENGTH(AHB_SRAM);
+        . = __heap5_ahb_end__;
     } > AHB_SRAM
 
     .apb_sram (NOLOAD) : {
         KEEP(*(.backup_sram))
         KEEP(*(.backup_sram.*))
+        . = ALIGN(8);
+        __heap5_apb_start__ = .;
+        __heap5_apb_end__ = ORIGIN(APB_SRAM) + LENGTH(APB_SRAM);
+        . = __heap5_apb_end__;
     } > APB_SRAM
 
     .fast_ram (NOLOAD) : {
@@ -351,6 +389,14 @@ SECTIONS
         . = ALIGN(16);
         PROVIDE (_stack = .);
         PROVIDE (_stack_safe = .);
+    } > DLM
+
+    /* Remainder of DLM after IRQ stack → heap_5 */
+    .heap5_dlm (NOLOAD) : {
+        . = ALIGN(8);
+        __heap5_dlm_start__ = .;
+        __heap5_dlm_end__ = ORIGIN(DLM) + LENGTH(DLM);
+        . = __heap5_dlm_end__;
     } > DLM
 
     __noncacheable_start__ = ORIGIN(NONCACHEABLE_RAM);

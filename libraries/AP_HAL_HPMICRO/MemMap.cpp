@@ -40,19 +40,29 @@ void Util::mem_map_info(ExpandingString &str)
         {"idle/timer",   "CPU1_SLV/ucHeap", 512U * sizeof(StackType_t), 512U, "FreeRTOS minimal"},
         {"DMA tinyalloc","NONCACHEABLE",   HPM_DMA_POOL_BYTES,      0, "MEM_DMA_SAFE"},
         {"ENET RX/TX",   "NONCACHEABLE",   4U * 1536U * 2U,         0, "desc+bufs static"},
-        {"ucHeap total", "CPU1_SLV",        HPM_FREERTOS_HEAP_BYTES, 0, "all task stacks+malloc"},
+        {"heap_5 total", "multi-region",   HPM_FREERTOS_HEAP_BYTES, 0, "ILM/DLM/AXI/NC/CPU1/AHB"},
         {"AXI .bss",     "AXI_SRAM",       0,                       0, "statics (link map)"},
     };
 
-    str.printf("HPM memory map (ChibiOS-aligned stacks)\n");
+    const uint32_t heap_total = hpm_heap5_total_bytes() ?
+                                uint32_t(hpm_heap5_total_bytes()) :
+                                uint32_t(HPM_FREERTOS_HEAP_BYTES);
+
+    str.printf("HPM memory map (ChibiOS-aligned stacks, heap_5)\n");
     str.printf("%-14s %-16s %8s %8s  %s\n", "Name", "Region", "Bytes", "Words", "Note");
     for (const auto &r : rows) {
         str.printf("%-14s %-16s %8u %8u  %s\n",
                    r.name, r.region,
                    unsigned(r.bytes), unsigned(r.words), r.note);
     }
+    str.printf("budget core=%u comm=%u total_wa=%u / heap=%u (%.0f%%)\n",
+               unsigned(HPM_STACK_BUDGET_CORE_BYTES),
+               unsigned(HPM_STACK_BUDGET_COMM_BYTES),
+               unsigned(HPM_STACK_BUDGET_TOTAL_BYTES),
+               unsigned(heap_total),
+               100.0f * float(HPM_STACK_BUDGET_TOTAL_BYTES) / float(heap_total));
     str.printf("live heap free=%u min=%u total=%u\n",
                unsigned(xPortGetFreeHeapSize()),
                unsigned(xPortGetMinimumEverFreeHeapSize()),
-               unsigned(configTOTAL_HEAP_SIZE));
+               unsigned(heap_total));
 }

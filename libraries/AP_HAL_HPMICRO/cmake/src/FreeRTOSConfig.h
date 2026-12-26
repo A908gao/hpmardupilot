@@ -49,12 +49,13 @@
 #define configIDLE_SHOULD_YIELD                 0
 #define configUSE_APPLICATION_TASK_TAG          0
 
-/* Memory allocation definitions. */
-#define configSUPPORT_STATIC_ALLOCATION         0
+/* Memory allocation definitions — stacks static like ChibiOS WA; heap for objects. */
+#define configSUPPORT_STATIC_ALLOCATION         1
 #define configSUPPORT_DYNAMIC_ALLOCATION        1
 #define configUSE_MUTEXES                       1
 #define configUSE_RECURSIVE_MUTEXES             1
-#define configTOTAL_HEAP_SIZE                   ((size_t) (512 * 1024))
+/* heap_5 ignores this for allocation; kept as a nominal upper bound for legacy callers. */
+#define configTOTAL_HEAP_SIZE                   ((size_t) (680 * 1024))
 
 /* Hook function definitions. */
 #define configUSE_IDLE_HOOK                     0

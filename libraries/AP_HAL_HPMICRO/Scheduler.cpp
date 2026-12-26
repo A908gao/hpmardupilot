@@ -19,10 +19,22 @@
 #include "board.h"
 #include "hpm_ppor_drv.h"
 #include "MemGuard.h"
+#include "TaskStatic.h"
 
 // #define SCHEDULERDEBUG 1
 
 using namespace HPMicro;
+
+/* ChibiOS-style static WAs in DLM (.task_wa), not FreeRTOS heap / AXI .bss. */
+static StaticTask_t s_main_tcb, s_timer_tcb, s_rcout_tcb, s_rcin_tcb;
+static StaticTask_t s_uart_tcb, s_io_tcb, s_storage_tcb;
+HPM_TASK_WA_SECTION static StackType_t s_main_stack[Scheduler::MAIN_SS];
+HPM_TASK_WA_SECTION static StackType_t s_timer_stack[Scheduler::TIMER_SS];
+HPM_TASK_WA_SECTION static StackType_t s_rcout_stack[Scheduler::RCOUT_SS];
+HPM_TASK_WA_SECTION static StackType_t s_rcin_stack[Scheduler::RCIN_SS];
+HPM_TASK_WA_SECTION static StackType_t s_uart_stack[Scheduler::UART_SS];
+HPM_TASK_WA_SECTION static StackType_t s_io_stack[Scheduler::IO_SS];
+HPM_TASK_WA_SECTION static StackType_t s_storage_stack[Scheduler::STORAGE_SS];
 extern "C" {
 static const AP_HAL::HAL& hpmhal = AP_HAL::get_HAL();
     void myprintf(const char* fmt, ...)
@@ -41,20 +53,29 @@ static const AP_HAL::HAL& hpmhal = AP_HAL::get_HAL();
         return 0;
     }
 
+    /* Survives for DAP when hook stops without soft-reset (bring-up). */
+    volatile char g_hpm_sof_task[32];
+    volatile uint32_t g_hpm_sof_magic;
+
     /*
-     * Stack overflow: never silent-hang. Print task name, flush, soft-reset
-     * so the FC recovers instead of looking "dead" with a corrupted stack.
+     * Stack overflow: record task name for DAP, print, then soft-reset.
      */
     void vApplicationStackOverflowHook(TaskHandle_t xTask, char *pcTaskName)
     {
         (void)xTask;
         taskDISABLE_INTERRUPTS();
+        g_hpm_sof_magic = 0x50F7A11Cu;
+        const char *n = pcTaskName ? pcTaskName : "?";
+        unsigned i = 0;
+        for (; i < sizeof(g_hpm_sof_task) - 1 && n[i]; i++) {
+            g_hpm_sof_task[i] = n[i];
+        }
+        g_hpm_sof_task[i] = 0;
         if (hpmhal.console) {
-            hpmhal.console->printf("\nSTACK_OVERFLOW task=%s\n",
-                                   pcTaskName ? pcTaskName : "?");
+            hpmhal.console->printf("\nSTACK_OVERFLOW task=%s\n", n);
             hpmhal.console->flush();
         }
-        for (volatile uint32_t i = 0; i < 2000000; i++) {
+        for (volatile uint32_t d = 0; d < 2000000; d++) {
         }
         ppor_sw_reset(HPM_PPOR, 10);
         for (;;) {
@@ -77,7 +98,10 @@ bool Scheduler::_initialized = true;
 
 Scheduler::Scheduler()
 {
+    *((volatile uint32_t *)0x0117C004u) = 220u;
+    hpm_task_slots_init();
     board_init();
+    *((volatile uint32_t *)0x0117C004u) = 221u;
     _initialized = false;
 }
 
@@ -96,78 +120,32 @@ void Scheduler::init()
     #define FASTCPU 0
     #define SLOWCPU 1
 
-    // pin main thread to Core 0, and we'll also pin other heavy-tasks to core 1, like wifi-related.
-    if (xTaskCreate(_main_thread, "APM_MAIN", Scheduler::MAIN_SS, this, Scheduler::MAIN_PRIO, &_main_task_handle) != pdPASS) {
-        if (hpmhal.console->is_initialized()) {
-            hpmhal.console->printf("FAILED to create task _main_thread on FASTCPU\n");
-        }
-    } else {
-        if (hpmhal.console->is_initialized()) {
-            hpmhal.console->printf("OK created task _main_thread on FASTCPU\n");
-        }
-    }
+#define HPM_CREATE_CORE(fn, name, words, prio, handle, stack, tcb)             \
+    do {                                                                       \
+        (handle) = hpm_task_create_static((fn), (name), (words), this, (prio), \
+                                          (stack), &(tcb));                    \
+        if ((handle) == nullptr) {                                             \
+            if (hpmhal.console->is_initialized()) {                            \
+                hpmhal.console->printf("FAILED static task %s\n", (name));     \
+            }                                                                  \
+        }                                                                      \
+    } while (0)
 
-    if (xTaskCreate(_timer_thread, "APM_TIMER", TIMER_SS, this, TIMER_PRIO, &_timer_task_handle) != pdPASS) {
-        if (hpmhal.console->is_initialized()) {
-            hpmhal.console->printf("FAILED to create task _timer_thread on FASTCPU\n");
-        }
-    } else {
-        if (hpmhal.console->is_initialized()) {
-            hpmhal.console->printf("OK created task _timer_thread on FASTCPU\n");
-        }
-    }
-
-    if (xTaskCreate(_rcout_thread, "APM_RCOUT", RCOUT_SS, this, RCOUT_PRIO, &_rcout_task_handle) != pdPASS) {
-       if (hpmhal.console->is_initialized()) {
-           hpmhal.console->printf("FAILED to create task _rcout_thread on SLOWCPU\n");
-       }
-    } else {
-       if (hpmhal.console->is_initialized()) {
-           hpmhal.console->printf("OK created task _rcout_thread on SLOWCPU\n");
-       }
-    }
-
-    if (xTaskCreate(_rcin_thread, "APM_RCIN", RCIN_SS, this, RCIN_PRIO, &_rcin_task_handle) != pdPASS) {
-       if (hpmhal.console->is_initialized()) {
-           hpmhal.console->printf("FAILED to create task _rcin_thread on SLOWCPU\n");
-       }
-    } else {
-       if (hpmhal.console->is_initialized()) {
-           hpmhal.console->printf("OK created task _rcin_thread on SLOWCPU\n");
-       }
-    }
-
-    // pin this thread to Core 1 as it keeps all teh uart/s feed data, and we need that quick.
-    if (xTaskCreate(_uart_thread, "APM_UART", UART_SS, this, UART_PRIO, &_uart_task_handle) != pdPASS) {
-        if (hpmhal.console->is_initialized()) {
-            hpmhal.console->printf("FAILED to create task _uart_thread on FASTCPU\n");
-        }
-    } else {
-        if (hpmhal.console->is_initialized()) {
-            hpmhal.console->printf("OK created task _uart_thread on FASTCPU\n");
-        }
-    }
-
-    // we put those on the SLOW core as it mounts the sd card, and that often isn't connected.
-    if (xTaskCreate(_io_thread, "SchedulerIO:APM_IO", IO_SS, this, IO_PRIO, &_io_task_handle) != pdPASS) {
-        if (hpmhal.console->is_initialized()) {
-            hpmhal.console->printf("FAILED to create task _io_thread on SLOWCPU\n");
-        }
-    } else {
-        if (hpmhal.console->is_initialized()) {
-            hpmhal.console->printf("OK created task _io_thread on SLOWCPU\n");
-        }
-    }
-
-    if (xTaskCreate(_storage_thread, "APM_STORAGE", STORAGE_SS, this, STORAGE_PRIO, &_storage_task_handle) != pdPASS) { //no actual flash writes without this, storage kinda appears to work, but does an erase on every boot and params don't persist over reset etc.
-        if (hpmhal.console->is_initialized()) {
-            hpmhal.console->printf("FAILED to create task _storage_thread on SLOWCPU\n");
-        }
-    } else {
-        if (hpmhal.console->is_initialized()) {
-            hpmhal.console->printf("OK created task _storage_thread on SLOWCPU\n");
-        }
-    }
+    HPM_CREATE_CORE(_main_thread, "APM_MAIN", MAIN_SS, MAIN_PRIO,
+                    _main_task_handle, s_main_stack, s_main_tcb);
+    HPM_CREATE_CORE(_timer_thread, "APM_TIMER", TIMER_SS, TIMER_PRIO,
+                    _timer_task_handle, s_timer_stack, s_timer_tcb);
+    HPM_CREATE_CORE(_rcout_thread, "APM_RCOUT", RCOUT_SS, RCOUT_PRIO,
+                    _rcout_task_handle, s_rcout_stack, s_rcout_tcb);
+    HPM_CREATE_CORE(_rcin_thread, "APM_RCIN", RCIN_SS, RCIN_PRIO,
+                    _rcin_task_handle, s_rcin_stack, s_rcin_tcb);
+    HPM_CREATE_CORE(_uart_thread, "APM_UART", UART_SS, UART_PRIO,
+                    _uart_task_handle, s_uart_stack, s_uart_tcb);
+    HPM_CREATE_CORE(_io_thread, "SchedulerIO:APM_IO", IO_SS, IO_PRIO,
+                    _io_task_handle, s_io_stack, s_io_tcb);
+    HPM_CREATE_CORE(_storage_thread, "APM_STORAGE", STORAGE_SS, STORAGE_PRIO,
+                    _storage_task_handle, s_storage_stack, s_storage_tcb);
+#undef HPM_CREATE_CORE
     vTaskStartScheduler();
     for (;;) {
         ;
@@ -187,8 +165,9 @@ void  Scheduler::thread_create_trampoline(void *ctx)
     (*t)();
     free(t);
 
-    // delete the calling task
-    vTaskDelete(NULL);
+    TaskHandle_t self = xTaskGetCurrentTaskHandle();
+    hpm_task_pool_release(self);
+    vTaskDelete(nullptr);
 }
 
 /*
@@ -248,15 +227,14 @@ bool Scheduler::thread_create(AP_HAL::MemberProc proc, const char *name, uint32_
     }
     const uint32_t actual_stack_words = stack_bytes / sizeof(StackType_t);
 
-    tskTaskControlBlock* xhandle;
-    BaseType_t xReturned = xTaskCreate(thread_create_trampoline, name, actual_stack_words, tproc, thread_priority, &xhandle);
-    if (xReturned != pdPASS) {
+    TaskHandle_t xhandle = hpm_task_create_pooled(thread_create_trampoline, name,
+                                                  actual_stack_words, tproc,
+                                                  thread_priority);
+    if (xhandle == nullptr) {
         free(tproc);
-        hpmhal.console->printf("create thread failed %s ret=%ld free=%u\n",
-                               name, xReturned, (unsigned)xPortGetFreeHeapSize());
+        hpmhal.console->printf("create thread failed %s (static pool empty)\n", name);
         return false;
     }
-    MemGuard::note_task_created(name, actual_stack_words);
     return true;
 }
 

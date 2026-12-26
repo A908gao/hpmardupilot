@@ -6,6 +6,7 @@
 #if HAL_HPM_ETH_PROBE
 
 #include "Scheduler.h"
+#include "TaskStatic.h"
 #include <GCS_MAVLink/GCS.h>
 #include "board.h"
 #include "hpm_enet_drv.h"
@@ -103,7 +104,8 @@ void ETHProbe::probe_task(void *arg)
 
 void ETHProbe::start(void)
 {
-    if (xTaskCreate(probe_task, "eth_probe", 4096, nullptr, Scheduler::IO_PRIO, nullptr) != pdPASS) {
+    if (hpm_task_create_pooled(probe_task, "eth_probe", Scheduler::IO_SS,
+                               nullptr, Scheduler::IO_PRIO) == nullptr) {
         eth_st.kind = EthReport::InitFail;
     }
 }

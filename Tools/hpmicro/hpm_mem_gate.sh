@@ -7,8 +7,8 @@
 set -euo pipefail
 
 PORT="${1:-/dev/serial/by-id/usb-HPMicro_HPM_Ardupilot_2024051703-if00}"
-# Must stay above HAL_HPM_HEAP_BOOT_MIN_BYTES (96KB) with margin after full init
-MIN_FREE_BYTES="${HPM_MEM_GATE_MIN:-100000}"
+# Must stay above HAL_HPM_HEAP_BOOT_MIN_BYTES with margin (AXI-extended heap_5)
+MIN_FREE_BYTES="${HPM_MEM_GATE_MIN:-150000}"
 WAIT_S="${HPM_MEM_GATE_WAIT:-25}"
 
 python3 - "$PORT" "$MIN_FREE_BYTES" "$WAIT_S" <<'PY'
@@ -36,7 +36,8 @@ while time.time() - t0 < wait_s:
         continue
     t = msg.get_type()
     if t == "MEMINFO":
-        free = int(msg.freemem32)
+        free32 = int(getattr(msg, "freemem32", 0) or 0)
+        free = free32 if free32 > 0 else int(msg.freemem)
         mem_msgs.append(free)
         print(f"gate: MEMINFO free={free}")
     elif t == "STATUSTEXT":

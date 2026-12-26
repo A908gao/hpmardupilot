@@ -7,6 +7,8 @@ set(RV_ARCH "rv32gc")
 set(RV_ABI "ilp32d")
 set(CONFIG_HPM_SPI 1)
 set(CONFIG_FREERTOS 1)
+# Multi-region heap — see HeapRegions.c + flash_xip_ardupilot.ld
+set(CONFIG_FREERTOS_HEAP "heap_5")
 set(CONFIG_FATFS 1)
 set(CONFIG_SDMMC 1)
 set(CONFIG_CHERRYUSB 1)

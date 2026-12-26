@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 #include "MemGuard.h"
+#include "MemMap.h"
 
 #include <AP_HAL/AP_HAL.h>
 #include <GCS_MAVLink/GCS.h>
@@ -49,10 +50,13 @@ void MemGuard::periodic()
 
     if (!boot_announced && now > 5000) {
         boot_announced = true;
+        const uint32_t heap_total = hpm_heap5_total_bytes() ?
+                                    uint32_t(hpm_heap5_total_bytes()) :
+                                    uint32_t(configTOTAL_HEAP_SIZE);
         GCS_SEND_TEXT(MAV_SEVERITY_INFO,
                       "MemGuard: heap free=%u min=%u total=%u",
                       unsigned(free_b), unsigned(min_b),
-                      unsigned(configTOTAL_HEAP_SIZE));
+                      unsigned(heap_total));
         if (!boot_heap_ok()) {
             GCS_SEND_TEXT(MAV_SEVERITY_CRITICAL,
                           "MemGuard: boot heap %u < %u — do not add features",
@@ -85,7 +89,7 @@ void MemGuard::periodic()
     if (ntasks == 0 || ntasks > 64) {
         return;
     }
-    TaskStatus_t status[64];
+    static TaskStatus_t status[64];
     configRUN_TIME_COUNTER_TYPE runtime = 0;
     const UBaseType_t got = uxTaskGetSystemState(status, ntasks, &runtime);
     const char *worst_name = nullptr;

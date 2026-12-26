@@ -53,8 +53,11 @@ bool GCS_MAVLINK::ftp_init(void) {
         goto failed;
     }
 
+#ifndef HAL_GCS_FTP_STACK_SIZE
+#define HAL_GCS_FTP_STACK_SIZE 2560
+#endif
     if (!hal.scheduler->thread_create(FUNCTOR_BIND_MEMBER(&GCS_MAVLINK::ftp_worker, void),
-                                      "FTP", 2560, AP_HAL::Scheduler::PRIORITY_IO, 0)) {
+                                      "FTP", HAL_GCS_FTP_STACK_SIZE, AP_HAL::Scheduler::PRIORITY_IO, 0)) {
         goto failed;
     }
 

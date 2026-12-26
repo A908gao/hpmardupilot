@@ -11,6 +11,7 @@
 
 #include "Scheduler.h"
 #include "Semaphores.h"
+#include "TaskStatic.h"
 #include "MemGuard.h"
 
 #include "FreeRTOS.h"
@@ -112,14 +113,14 @@ AP_HAL::Device::PeriodicHandle DeviceBus::register_periodic_callback(uint32_t pe
 #ifdef BUSDEBUG
         hpmhal.console->printf("%s:%d Thread Start\n", __PRETTY_FUNCTION__, __LINE__);
 #endif
-        /* FreeRTOS stack depth in words (DEVICE_SS). 2048 words overflowed. */
-        if (xTaskCreate(DeviceBus::bus_thread, name, Scheduler::DEVICE_SS,
-                        this, thread_priority, &bus_thread_handle) != pdPASS) {
+        /* Dedicated AXI_HI WA (ChibiOS per-bus), depth DEVICE_SS words. */
+        bus_thread_handle = hpm_task_create_device_bus(DeviceBus::bus_thread, name,
+                                                      Scheduler::DEVICE_SS, this,
+                                                      thread_priority);
+        if (bus_thread_handle == nullptr) {
             thread_started = false;
-            bus_thread_handle = nullptr;
             return nullptr;
         }
-        MemGuard::note_task_created(name, Scheduler::DEVICE_SS);
     }
     DeviceBus::callback_info *callback = NEW_NOTHROW DeviceBus::callback_info;
     if (callback == nullptr) {

@@ -9,10 +9,10 @@
 #include <stdint.h>
 
 #ifndef HAL_HPM_HEAP_WARN_BYTES
-#define HAL_HPM_HEAP_WARN_BYTES        (64U * 1024U)
+#define HAL_HPM_HEAP_WARN_BYTES        (128U * 1024U)
 #endif
 #ifndef HAL_HPM_HEAP_CRIT_BYTES
-#define HAL_HPM_HEAP_CRIT_BYTES        (32U * 1024U)
+#define HAL_HPM_HEAP_CRIT_BYTES        (48U * 1024U)
 #endif
 /* FreeRTOS high-water mark is in words; warn when remaining < this. */
 #ifndef HAL_HPM_STACK_WARN_WORDS
@@ -23,7 +23,8 @@
 #endif
 /* After system init, refuse optional bring-up if free heap below this. */
 #ifndef HAL_HPM_HEAP_BOOT_MIN_BYTES
-#define HAL_HPM_HEAP_BOOT_MIN_BYTES    (96U * 1024U)
+/* Objects (DroneCAN/lwIP/MAVLink) dominate; stacks are mostly static WA. */
+#define HAL_HPM_HEAP_BOOT_MIN_BYTES    (100U * 1024U)
 #endif
 
 namespace HPMicro {

@@ -7,6 +7,7 @@
 #include <AP_HAL/AP_HAL.h>
 #include <AP_Math/AP_Math.h>
 #include "Util.h"
+#include "MemMap.h"
 #include "RCOutput.h"
 #include <AP_ROMFS/AP_ROMFS.h>
 #include "sdcard.h"
@@ -206,18 +207,22 @@ bool Util::was_watchdog_reset() const
 void Util::thread_info(ExpandingString &str)
 {
     const UBaseType_t ntasks = uxTaskGetNumberOfTasks();
+    const uint32_t heap_total = hpm_heap5_total_bytes() ?
+                                uint32_t(hpm_heap5_total_bytes()) :
+                                uint32_t(configTOTAL_HEAP_SIZE);
     str.printf("tasks=%u heap_free=%u heap_min=%u heap_total=%u\n",
                unsigned(ntasks),
                unsigned(xPortGetFreeHeapSize()),
                unsigned(xPortGetMinimumEverFreeHeapSize()),
-               unsigned(configTOTAL_HEAP_SIZE));
+               unsigned(heap_total));
     str.printf("%-16s %5s %4s %10s %8s\n",
                "Name", "State", "Prio", "FreeBytes", "FreeWords");
 
     if (ntasks == 0 || ntasks > 64) {
         return;
     }
-    TaskStatus_t status[64];
+    /* Static — FTP worker stack cannot hold TaskStatus_t[64]. */
+    static TaskStatus_t status[64];
     configRUN_TIME_COUNTER_TYPE runtime = 0;
     const UBaseType_t got = uxTaskGetSystemState(status, ntasks, &runtime);
     for (UBaseType_t i = 0; i < got; i++) {
@@ -233,10 +238,13 @@ void Util::thread_info(ExpandingString &str)
 
 void Util::mem_info(ExpandingString &str)
 {
-    str.printf("FreeRTOS heap\n");
+    const uint32_t heap_total = hpm_heap5_total_bytes() ?
+                                uint32_t(hpm_heap5_total_bytes()) :
+                                uint32_t(configTOTAL_HEAP_SIZE);
+    str.printf("FreeRTOS heap_5\n");
     str.printf("  free:      %u\n", unsigned(xPortGetFreeHeapSize()));
     str.printf("  min_ever:  %u\n", unsigned(xPortGetMinimumEverFreeHeapSize()));
-    str.printf("  total:     %u\n", unsigned(configTOTAL_HEAP_SIZE));
+    str.printf("  total:     %u\n", unsigned(heap_total));
     str.printf("\n");
     mem_map_info(str);
 }
