@@ -1,6 +1,7 @@
 /*
  * Lightweight IOMCU link probe for HPM FreeRTOS boards.
- * Uses a private UART5 (uart_desc[0]) at 1.5 Mbps and PAGE_CONFIG.
+ * Uses SERIAL7 / UART5 (uart_desc[0]) at 1.5 Mbps and PAGE_CONFIG.
+ * SERIAL7_PROTOCOL must be None so SerialManager does not own the port.
  * Does not enable HAL_WITH_IO_MCU / AP_IOMCU.
  */
 #include "IOMCUProbe.h"
@@ -15,6 +16,7 @@
 #include <GCS_MAVLink/GCS.h>
 #include <string.h>
 #include <stddef.h>
+#include "TaskStatic.h"
 #include "FreeRTOS.h"
 #include "task.h"
 
@@ -22,9 +24,6 @@ extern const AP_HAL::HAL &hal;
 
 namespace HPMicro
 {
-
-// Dedicated UART5 instance (uart_desc[0]); not owned by SerialManager.
-static UARTDriver iomcu_uart(0);
 
 enum class ReportKind : uint8_t {
     None = 0,
@@ -54,8 +53,8 @@ void IOMCUProbe::probe_task(void *arg)
 
 void IOMCUProbe::start(void)
 {
-    // Stack depth is in words on this FreeRTOS port (same units as Scheduler::*_SS).
-    if (xTaskCreate(probe_task, "iomcu_probe", 4096, nullptr, Scheduler::IO_PRIO, nullptr) != pdPASS) {
+    if (hpm_task_create_pooled(probe_task, "iomcu_probe", Scheduler::IO_SS,
+                               nullptr, Scheduler::IO_PRIO) == nullptr) {
         report.kind = ReportKind::ThreadFail;
     }
 }
@@ -172,8 +171,14 @@ void IOMCUProbe::thread(void)
     hal.scheduler->delay(3000);
     report.kind = ReportKind::Started;
 
-    iomcu_uart.begin(1500 * 1000, 256, 256);
-    iomcu_uart.set_flow_control(AP_HAL::UARTDriver::FLOW_CONTROL_DISABLE);
+    AP_HAL::UARTDriver *uart = hal.serial(7);
+    if (uart == nullptr) {
+        report.kind = ReportKind::ThreadFail;
+        return;
+    }
+
+    uart->begin(1500 * 1000, 256, 256);
+    uart->set_flow_control(AP_HAL::UARTDriver::FLOW_CONTROL_DISABLE);
 
     uint32_t attempt = 0;
 
@@ -183,10 +188,10 @@ void IOMCUProbe::thread(void)
         uint16_t *regs = reinterpret_cast<uint16_t *>(&cfg);
         const uint8_t nregs = sizeof(cfg) / 2;
 
-        bool ok = read_page_config(iomcu_uart, regs, nregs, true);
+        bool ok = read_page_config(*uart, regs, nregs, true);
         bool short_mode = true;
         if (!ok) {
-            ok = read_page_config(iomcu_uart, regs, nregs, false);
+            ok = read_page_config(*uart, regs, nregs, false);
             short_mode = false;
         }
 
@@ -202,9 +207,9 @@ void IOMCUProbe::thread(void)
             // Report every 5 tries to avoid STATUSTEXT spam.
             if ((attempt % 5) == 1) {
                 report.attempt = attempt;
-                report.avail = iomcu_uart.available();
+                report.avail = uart->available();
                 report.kind = ReportKind::Timeout;
-                iomcu_uart.discard_input();
+                uart->discard_input();
             }
             hal.scheduler->delay(500);
         }

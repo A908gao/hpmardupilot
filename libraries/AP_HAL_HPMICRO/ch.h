@@ -26,9 +26,11 @@ static inline uint32_t chTimeMS2I(uint32_t ms)
 static inline thread_t *chThdGetSelfX(void)
 {
     // IOMCU owns a single dedicated thread; one event group is enough.
+    // Use a static event group — avoid FreeRTOS heap during early IOMCU bring-up.
     static thread_t self;
+    static StaticEventGroup_t eg_buf;
     if (self.eg == nullptr) {
-        self.eg = xEventGroupCreate();
+        self.eg = xEventGroupCreateStatic(&eg_buf);
     }
     return &self;
 }
@@ -53,5 +55,10 @@ static inline eventmask_t chEvtWaitAnyTimeout(eventmask_t mask, uint32_t timeout
     if (self->eg == nullptr) {
         return 0;
     }
-    return (eventmask_t)xEventGroupWaitBits(self->eg, mask, pdTRUE, pdFALSE, timeout);
+    // FreeRTOS event groups reserve the top byte; AP_IOMCU passes ~0.
+    const EventBits_t bits = (EventBits_t)(mask & 0x00FFFFFFu);
+    if (bits == 0) {
+        return 0;
+    }
+    return (eventmask_t)xEventGroupWaitBits(self->eg, bits, pdTRUE, pdFALSE, timeout);
 }

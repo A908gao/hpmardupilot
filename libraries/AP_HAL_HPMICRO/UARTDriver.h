@@ -75,6 +75,9 @@ public:
 
     uint32_t get_baud_rate() const override { return _baudrate; }
 
+    // Used by AP_IOMCU after write(); wait until RX has at least n bytes.
+    bool wait_timeout(uint16_t n, uint32_t timeout_ms) override;
+
     ByteBuffer _readbuf{0};
     ByteBuffer _writebuf{0};
     BinarySemaphore _write_buffer_output_mutex;

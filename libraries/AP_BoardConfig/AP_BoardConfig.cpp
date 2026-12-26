@@ -238,7 +238,12 @@ const AP_Param::GroupInfo AP_BoardConfig::var_info[] = {
     // @Values: 0:Disabled,1:Enabled,2:EnableNoFWUpdate
     // @RebootRequired: True
     // @User: Advanced
+#if CONFIG_HAL_BOARD == HAL_BOARD_HPMICRO
+    // Skip FW CRC upload until io_firmware.bin is packaged for HPM ROMFS.
+    AP_GROUPINFO("IO_ENABLE", 10, AP_BoardConfig, state.io_enable, 2),
+#else
     AP_GROUPINFO("IO_ENABLE", 10, AP_BoardConfig, state.io_enable, 1),
+#endif
 #endif
 
 #if AP_RADIO_ENABLED

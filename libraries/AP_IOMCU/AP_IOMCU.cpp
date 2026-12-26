@@ -90,9 +90,22 @@ void AP_IOMCU::init(void)
     }
 #endif
 
+    // HPM FreeRTOS needs more than ChibiOS THD_WORKING_AREA(1024): IOPacket
+    // + PAGE_CONFIG live on this stack, and the trampoline copies MemberProc.
+    const uint32_t iomcu_stack =
+#if CONFIG_HAL_BOARD == HAL_BOARD_HPMICRO
+        4096;
+#else
+        1024;
+#endif
     if (!hal.scheduler->thread_create(FUNCTOR_BIND_MEMBER(&AP_IOMCU::thread_main, void), "IOMCU",
-                                      1024, AP_HAL::Scheduler::PRIORITY_BOOST, 1)) {
+                                      iomcu_stack, AP_HAL::Scheduler::PRIORITY_BOOST, 1)) {
+#if CONFIG_HAL_BOARD == HAL_BOARD_HPMICRO
+        DEV_PRINTF("Unable to allocate IOMCU thread\n");
+        return;
+#else
         AP_HAL::panic("Unable to allocate IOMCU thread");
+#endif
     }
     initialised = true;
 }

@@ -279,6 +279,21 @@ bool UARTDriver::_discard_input()
     return true;
 }
 
+bool UARTDriver::wait_timeout(uint16_t n, uint32_t timeout_ms)
+{
+    const uint32_t t0 = AP_HAL::millis();
+    while (AP_HAL::millis() - t0 < timeout_ms) {
+        // Pump RX/TX: IOMCU thread may wait between APM_UART ticks.
+        _timer_tick();
+        if (_available() >= n) {
+            return true;
+        }
+        hpmhal.scheduler->delay(1);
+    }
+    _timer_tick();
+    return _available() >= n;
+}
+
 // record timestamp of new incoming data
 void  UARTDriver::_receive_timestamp_update(void)
 {

@@ -184,6 +184,9 @@ def pre_build(self):
 
     includes = self.bldnode.find_or_declare(self.env.HPM_AP_HAL_INCLUDES).read().split()
     self.env.prepend_value('INCLUDES', includes)
+    # So AP_IOMCU's #include <ch.h> resolves to AP_HAL_HPMICRO/ch.h (FreeRTOS shim)
+    self.env.prepend_value('INCLUDES',
+                           [self.srcnode.find_dir('libraries/AP_HAL_HPMICRO').abspath()])
     includes = self.bldnode.find_or_declare('../../modules/tinyalloc').abspath()
     self.env.prepend_value('INCLUDES', includes)
     includes = self.bldnode.find_or_declare('modules/DroneCAN/libcanard/dsdlc_generated/include').abspath()

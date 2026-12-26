@@ -476,6 +476,9 @@ void AP_BoardConfig::board_setup()
     hal.gpio->init();
     hal.rcin->init();
     hal.rcout->init();
+#elif CONFIG_HAL_BOARD == HAL_BOARD_HPMICRO
+    // Second RCOutput::init() after params — attaches IOMCU when BRD_IO_ENABLE!=0.
+    hal.rcout->init();
 #endif
 
 #ifdef HAL_GPIO_PWM_VOLT_PIN
