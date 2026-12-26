@@ -27,6 +27,7 @@ extern "C" {
 /* bits in struct hpm_boot_mark_t::flags */
 #define HPM_BOOT_FLAG_CSTARTUP_DONE (1u << 0)
 #define HPM_BOOT_FLAG_INITARRAY_DONE (1u << 1)
+#define HPM_BOOT_FLAG_TRAP (1u << 2)
 
 /*
  * Stage ids. c_startup() writes 1..15 while bringing up the sections, the
@@ -69,6 +70,13 @@ struct hpm_boot_mark_t {
     volatile uint32_t prev_stage;  /* final stage of the previous boot */
     volatile uint32_t prev_size;
     volatile uint32_t flags;       /* HPM_BOOT_FLAG_* */
+
+    /* last trap seen by freertos_exception_handler(): kept across the soft
+       reset so the debugger can read why the FC rebooted */
+    volatile uint32_t trap_cause;    /* mcause */
+    volatile uint32_t trap_mepc;     /* mepc (faulting instruction) */
+    volatile uint32_t trap_mtval;    /* mtval (faulting access/instruction) */
+    volatile uint32_t trap_mscratch; /* mscratch (ISR nesting / saved SP) */
 };
 
 /* single instance, placed in .boot_mark (start of SHARE_RAM) */

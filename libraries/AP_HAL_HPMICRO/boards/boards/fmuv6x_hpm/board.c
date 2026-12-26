@@ -666,6 +666,21 @@ void board_init_pmp(void)
         index++;
     }
 
+    /*
+     * ILM (0x00000000..0x0003FFFF) holds .vectors and the .fast hot code
+     * copied by c_startup(). Both are read-only once the scheduler starts;
+     * a stray write used to corrupt the interrupt vector table and put the
+     * core into an illegal-instruction trap loop. Lock it read+execute only:
+     * REG_LOCK also makes the permissions apply to machine mode, so the
+     * offending store traps with mepc pointing at the writer.
+     * PMA left disabled (default attributes), same as before.
+     */
+    pmp_entry[index].pmp_addr = PMP_NAPOT_ADDR(0x00000000UL, 256U * 1024U);
+    pmp_entry[index].pmp_cfg.val = PMP_CFG(READ_EN, WRITE_DIS, EXECUTE_EN, ADDR_MATCH_NAPOT, REG_LOCK);
+    pmp_entry[index].pma_addr = 0;
+    pmp_entry[index].pma_cfg.val = PMA_CFG(ADDR_MATCH_MODE_OFF, MEM_TYPE_MEM_NON_CACHE_BUF, AMO_EN);
+    index++;
+
     pmp_config(&pmp_entry[0], index);
 }
 
