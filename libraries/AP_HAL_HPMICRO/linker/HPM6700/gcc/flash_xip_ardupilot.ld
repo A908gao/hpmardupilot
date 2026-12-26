@@ -165,8 +165,29 @@ SECTIONS
 
     .text (__ardupilot_data_load_addr__ + SIZEOF(.ardupilot_init)) : {
         . = ALIGN(8);
-        *(EXCLUDE_FILE (nx*.o*) .text)
-        *(EXCLUDE_FILE (nx*.o*) .text*)
+        /* hot modules live in ILM (.fast) — exclude them from the XIP .text */
+        *(EXCLUDE_FILE (nx*.o* *AP_NavEKF3*.o* *AP_Math*.o*
+                        control.cpp.*.o matrix3.cpp.*.o matrix_alg.cpp.*.o
+                        quaternion.cpp.*.o vector2.cpp.*.o vector3.cpp.*.o
+                        AP_AHRS.cpp.*.o AP_AHRS_Backend.cpp.*.o
+                        AP_AHRS_Logging.cpp.*.o AP_AHRS_View.cpp.*.o
+                        AC_AttitudeControl.cpp.*.o AC_AttitudeControl_Multi.cpp.*.o
+                        AC_AttitudeControl_TS.cpp.*.o AC_PosControl.cpp.*.o
+                        AP_InertialSensor.cpp.*.o AP_InertialSensor_Backend.cpp.*.o
+                        AP_InertialSensor_Invensensev3.cpp.*.o
+                        AP_InertialSensor_tempcal.cpp.*.o
+                        tasks.c.obj* queue.c.obj* list.c.obj*) .text)
+        *(EXCLUDE_FILE (nx*.o* *AP_NavEKF3*.o* *AP_Math*.o*
+                        control.cpp.*.o matrix3.cpp.*.o matrix_alg.cpp.*.o
+                        quaternion.cpp.*.o vector2.cpp.*.o vector3.cpp.*.o
+                        AP_AHRS.cpp.*.o AP_AHRS_Backend.cpp.*.o
+                        AP_AHRS_Logging.cpp.*.o AP_AHRS_View.cpp.*.o
+                        AC_AttitudeControl.cpp.*.o AC_AttitudeControl_Multi.cpp.*.o
+                        AC_AttitudeControl_TS.cpp.*.o AC_PosControl.cpp.*.o
+                        AP_InertialSensor.cpp.*.o AP_InertialSensor_Backend.cpp.*.o
+                        AP_InertialSensor_Invensensev3.cpp.*.o
+                        AP_InertialSensor_tempcal.cpp.*.o
+                        tasks.c.obj* queue.c.obj* list.c.obj*) .text*)
         *(EXCLUDE_FILE (nx*.o*) .rodata)
         *(EXCLUDE_FILE (nx*.o*) .rodata*)
         *(EXCLUDE_FILE (nx*.o*) .srodata)
@@ -301,6 +322,55 @@ SECTIONS
         nx*.o*(.rodata*)
         nx*.o*(.srodata)
         nx*.o*(.srodata*)
+        /* Hot ArduPilot code: XIP flash streams at ~115MB/s (~28 cycles
+           per cold instruction) while ILM runs at 1 cycle/instruction.
+           Keep the modules with the largest share of the main loop here. */
+        *AP_NavEKF3*.o*(.text)
+        *AP_NavEKF3*.o*(.text*)
+        *control.cpp.*.o(.text)
+        *control.cpp.*.o(.text*)
+        *matrix3.cpp.*.o(.text)
+        *matrix3.cpp.*.o(.text*)
+        *matrix_alg.cpp.*.o(.text)
+        *matrix_alg.cpp.*.o(.text*)
+        *quaternion.cpp.*.o(.text)
+        *quaternion.cpp.*.o(.text*)
+        *vector2.cpp.*.o(.text)
+        *vector2.cpp.*.o(.text*)
+        *vector3.cpp.*.o(.text)
+        *vector3.cpp.*.o(.text*)
+        *AP_Math.cpp.*.o(.text)
+        *AP_Math.cpp.*.o(.text*)
+        *AP_AHRS.cpp.*.o(.text)
+        *AP_AHRS.cpp.*.o(.text*)
+        *AP_AHRS_Backend.cpp.*.o(.text)
+        *AP_AHRS_Backend.cpp.*.o(.text*)
+        *AP_AHRS_Logging.cpp.*.o(.text)
+        *AP_AHRS_Logging.cpp.*.o(.text*)
+        *AP_AHRS_View.cpp.*.o(.text)
+        *AP_AHRS_View.cpp.*.o(.text*)
+        *AC_AttitudeControl.cpp.*.o(.text)
+        *AC_AttitudeControl.cpp.*.o(.text*)
+        *AC_AttitudeControl_Multi.cpp.*.o(.text)
+        *AC_AttitudeControl_Multi.cpp.*.o(.text*)
+        *AC_AttitudeControl_TS.cpp.*.o(.text)
+        *AC_AttitudeControl_TS.cpp.*.o(.text*)
+        *AC_PosControl.cpp.*.o(.text)
+        *AC_PosControl.cpp.*.o(.text*)
+        *AP_InertialSensor.cpp.*.o(.text)
+        *AP_InertialSensor.cpp.*.o(.text*)
+        *AP_InertialSensor_Backend.cpp.*.o(.text)
+        *AP_InertialSensor_Backend.cpp.*.o(.text*)
+        *AP_InertialSensor_Invensensev3.cpp.*.o(.text)
+        *AP_InertialSensor_Invensensev3.cpp.*.o(.text*)
+        *AP_InertialSensor_tempcal.cpp.*.o(.text)
+        *AP_InertialSensor_tempcal.cpp.*.o(.text*)
+        *tasks.c.obj*(.text)
+        *tasks.c.obj*(.text*)
+        *queue.c.obj*(.text)
+        *queue.c.obj*(.text*)
+        *list.c.obj*(.text)
+        *list.c.obj*(.text*)
         . = ALIGN(8);
         PROVIDE(__ramfunc_end__ = .);
     } > ILM
