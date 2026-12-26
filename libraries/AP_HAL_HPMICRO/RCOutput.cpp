@@ -6,12 +6,30 @@
  */
 #include "RCOutput.h"
 #include <AP_Math/AP_Math.h>
+#include <AP_BoardConfig/AP_BoardConfig.h>
 #include "board.h"
 #include "hpm_ioc_regs.h"
 #include "hpm_iomux.h"
 #include "hpm_trgmmux_src.h"
+#if HAL_WITH_IO_MCU
+#include <AP_IOMCU/AP_IOMCU.h>
+extern AP_IOMCU iomcu;
+#ifndef HAL_HPM_IOMCU_INIT
+#define HAL_HPM_IOMCU_INIT 1
+#endif
+#endif
 
 using namespace HPMicro;
+
+#ifndef HAL_GPIO_SAFETY_IN
+#define HAL_GPIO_SAFETY_IN -1
+#endif
+#ifndef HAL_GPIO_LED_SAFETY
+#define HAL_GPIO_LED_SAFETY -1
+#endif
+#ifndef HAL_SAFETY_IN_ACTIVE_LOW
+#define HAL_SAFETY_IN_ACTIVE_LOW 0
+#endif
 
 #define SERVO_DEFAULT_FREQ_HZ 50
 
@@ -81,6 +99,24 @@ void RCOutput::setup_trgm_route(pwm_chan &ch)
 
 void RCOutput::init()
 {
+    if (_initialized) {
+#if HAL_WITH_IO_MCU
+        // Second call from BoardConfig::board_setup() after params loaded.
+        if (AP_BoardConfig::io_enabled() && !iomcu_enabled) {
+#if HAL_HPM_IOMCU_INIT
+            chan_offset = 8;
+            iomcu_enabled = true;
+            iomcu.init();
+            hpmhal.console->printf("RCOUT: IOMCU attached (chan_offset=%u)\n",
+                                   (unsigned)chan_offset);
+#else
+            hpmhal.console->printf("RCOUT: IOMCU init deferred (HAL_HPM_IOMCU_INIT=0)\n");
+#endif
+        }
+#endif
+        return;
+    }
+
     // Enable clocks for every unique PWM group
     for (uint8_t idx = 0; idx < ARRAY_SIZE(pwm_group_list); idx++) {
         pwm_group &group = pwm_group_list[idx];
@@ -182,10 +218,23 @@ void RCOutput::init()
 
     _corked = false;
     memset(_pending, 0, sizeof(_pending));
+    safety_state = AP_HAL::Util::SAFETY_DISARMED;
+    safety_update_ms = 0;
+    safety_press_count = 0;
+    safety_led_counter = 0;
+    safety_mask = 0;
+#if HAL_GPIO_SAFETY_IN >= 0
+    hpmhal.gpio->pinMode((uint8_t)HAL_GPIO_SAFETY_IN, HAL_GPIO_INPUT);
+#endif
+#if HAL_GPIO_LED_SAFETY >= 0
+    hpmhal.gpio->pinMode((uint8_t)HAL_GPIO_LED_SAFETY, HAL_GPIO_OUTPUT);
+    hpmhal.gpio->write((uint8_t)HAL_GPIO_LED_SAFETY, 1); /* start ON while disarmed flash begins */
+#endif
     _initialized = true;
-    hpmhal.console->printf("RCOUT: init %u ch (%u groups)\n",
+    hpmhal.console->printf("RCOUT: init %u ch (%u groups) safety_in=%d\n",
                            (unsigned)MAX_CHANNELS,
-                           (unsigned)ARRAY_SIZE(pwm_group_list));
+                           (unsigned)ARRAY_SIZE(pwm_group_list),
+                           (int)HAL_GPIO_SAFETY_IN);
 }
 
 void RCOutput::set_group_mode(pwm_group &group)
@@ -242,7 +291,11 @@ void RCOutput::trigger_groups()
 
 void RCOutput::timer_tick(void)
 {
-    if (!_initialized || last_pulse_trigger_us == 0) {
+    if (!_initialized) {
+        return;
+    }
+    safety_update();
+    if (last_pulse_trigger_us == 0) {
         return;
     }
     if (AP_HAL::timeout_expired(last_pulse_trigger_us, rcout_micros(),
@@ -251,11 +304,104 @@ void RCOutput::timer_tick(void)
     }
 }
 
+AP_HAL::Util::safety_state RCOutput::_safety_switch_state(void)
+{
+#if HAL_WITH_IO_MCU
+    if (iomcu_enabled) {
+        safety_state = iomcu.get_safety_switch_state();
+    }
+#endif
+    if (!hpmhal.util->was_watchdog_reset()) {
+        hpmhal.util->persistent_data.safety_state = safety_state;
+    }
+    return safety_state;
+}
+
+bool RCOutput::force_safety_on(void)
+{
+#if HAL_WITH_IO_MCU
+    if (iomcu_enabled) {
+        return iomcu.force_safety_on();
+    }
+#endif
+    safety_state = AP_HAL::Util::SAFETY_DISARMED;
+    return true;
+}
+
+void RCOutput::force_safety_off(void)
+{
+#if HAL_WITH_IO_MCU
+    if (iomcu_enabled) {
+        iomcu.force_safety_off();
+        return;
+    }
+#endif
+    safety_state = AP_HAL::Util::SAFETY_ARMED;
+}
+
+void RCOutput::safety_update(void)
+{
+    const uint32_t now = AP_HAL::millis();
+    if (now - safety_update_ms < 100) {
+        return;
+    }
+    safety_update_ms = now;
+
+    AP_BoardConfig *boardconfig = AP_BoardConfig::get_singleton();
+    if (boardconfig) {
+        safety_mask = boardconfig->get_safety_mask();
+    }
+
+#if HAL_WITH_IO_MCU
+    if (iomcu_enabled) {
+        // Safety switch lives on the IO board; still mirror LED locally if wired.
+        safety_state = _safety_switch_state();
+        iomcu.set_safety_mask(safety_mask);
+    } else
+#endif
+    {
+#if HAL_GPIO_SAFETY_IN >= 0
+        bool safety_pressed = hpmhal.gpio->read((uint8_t)HAL_GPIO_SAFETY_IN) != 0;
+#if HAL_SAFETY_IN_ACTIVE_LOW
+        safety_pressed = !safety_pressed;
+#endif
+        if (safety_pressed) {
+            if (safety_press_count < UINT8_MAX) {
+                safety_press_count++;
+            }
+            if (boardconfig && boardconfig->safety_button_handle_pressed(safety_press_count)) {
+                if (safety_state == AP_HAL::Util::SAFETY_ARMED) {
+                    safety_state = AP_HAL::Util::SAFETY_DISARMED;
+                } else {
+                    safety_state = AP_HAL::Util::SAFETY_ARMED;
+                }
+            }
+        } else {
+            safety_press_count = 0;
+        }
+#endif
+    }
+
+#if HAL_GPIO_LED_SAFETY >= 0
+    safety_led_counter = (safety_led_counter + 1) % 16;
+    const uint16_t led_pattern = (safety_state == AP_HAL::Util::SAFETY_DISARMED) ? 0x5500 : 0xFFFF;
+    hpmhal.gpio->write((uint8_t)HAL_GPIO_LED_SAFETY,
+                       (led_pattern & (1U << safety_led_counter)) ? 0 : 1);
+#endif
+}
+
 void RCOutput::set_freq(uint32_t chmask, uint16_t freq_hz)
 {
     if (!_initialized || freq_hz == 0) {
         return;
     }
+#if HAL_WITH_IO_MCU
+    if (iomcu_enabled) {
+        iomcu.set_freq(chmask, freq_hz);
+        // Local FMU groups use channels relative to chan_offset
+        chmask >>= chan_offset;
+    }
+#endif
     for (auto &group : pwm_group_list) {
         if ((group.ch_mask & chmask) == 0) {
             continue;
@@ -277,6 +423,14 @@ void RCOutput::set_freq(uint32_t chmask, uint16_t freq_hz)
 
 uint16_t RCOutput::get_freq(uint8_t chan)
 {
+#if HAL_WITH_IO_MCU
+    if (iomcu_enabled && chan < chan_offset) {
+        return iomcu.get_freq(chan);
+    }
+    if (iomcu_enabled) {
+        chan -= chan_offset;
+    }
+#endif
     if (!_initialized || chan >= MAX_CHANNELS || pwm_chan_list[chan].group == nullptr) {
         return SERVO_DEFAULT_FREQ_HZ;
     }
@@ -285,6 +439,15 @@ uint16_t RCOutput::get_freq(uint8_t chan)
 
 void RCOutput::enable_ch(uint8_t chan)
 {
+#if HAL_WITH_IO_MCU
+    if (iomcu_enabled && chan < chan_offset) {
+        iomcu.enable_ch(chan);
+        return;
+    }
+    if (iomcu_enabled) {
+        chan -= chan_offset;
+    }
+#endif
     if (chan < MAX_CHANNELS) {
         pwm_chan_list[chan].enabled = true;
     }
@@ -292,6 +455,15 @@ void RCOutput::enable_ch(uint8_t chan)
 
 void RCOutput::disable_ch(uint8_t chan)
 {
+#if HAL_WITH_IO_MCU
+    if (iomcu_enabled && chan < chan_offset) {
+        iomcu.disable_ch(chan);
+        return;
+    }
+    if (iomcu_enabled) {
+        chan -= chan_offset;
+    }
+#endif
     if (chan < MAX_CHANNELS) {
         pwm_chan_list[chan].enabled = false;
         write_channel(chan, 0);
@@ -300,11 +472,21 @@ void RCOutput::disable_ch(uint8_t chan)
 
 void RCOutput::cork(void)
 {
+#if HAL_WITH_IO_MCU
+    if (iomcu_enabled) {
+        iomcu.cork();
+    }
+#endif
     _corked = true;
 }
 
 void RCOutput::push(void)
 {
+#if HAL_WITH_IO_MCU
+    if (iomcu_enabled) {
+        iomcu.push();
+    }
+#endif
     if (!_corked) {
         return;
     }
@@ -322,6 +504,16 @@ void RCOutput::write_channel(uint8_t chan, uint16_t period_us)
     pwm_chan &ch = pwm_chan_list[chan];
     if (ch.group == nullptr || !ch.enabled) {
         return;
+    }
+    /* Disarmed safety: zero PWM unless absolute channel is in BRD_SAFETY_MASK */
+#if HAL_WITH_IO_MCU
+    const uint8_t abs_chan = chan + chan_offset;
+#else
+    const uint8_t abs_chan = chan;
+#endif
+    if (safety_state == AP_HAL::Util::SAFETY_DISARMED &&
+        !(safety_mask & (1U << abs_chan))) {
+        period_us = 0;
     }
     pwm_group &group = *ch.group;
     ch.value_us = period_us;
@@ -357,6 +549,17 @@ void RCOutput::write_channel(uint8_t chan, uint16_t period_us)
 
 void RCOutput::write(uint8_t chan, uint16_t period_us)
 {
+#if HAL_WITH_IO_MCU
+    if (iomcu_enabled) {
+        iomcu.write_channel(chan, period_us);
+    }
+    if (iomcu_enabled && chan < chan_offset) {
+        return;
+    }
+    if (iomcu_enabled) {
+        chan -= chan_offset;
+    }
+#endif
     if (chan >= MAX_CHANNELS) {
         return;
     }
@@ -368,6 +571,14 @@ void RCOutput::write(uint8_t chan, uint16_t period_us)
 
 uint16_t RCOutput::read(uint8_t chan)
 {
+#if HAL_WITH_IO_MCU
+    if (iomcu_enabled && chan < chan_offset) {
+        return iomcu.read_channel(chan);
+    }
+    if (iomcu_enabled) {
+        chan -= chan_offset;
+    }
+#endif
     if (chan >= MAX_CHANNELS || !_initialized) {
         return 0;
     }
@@ -376,7 +587,7 @@ uint16_t RCOutput::read(uint8_t chan)
 
 void RCOutput::read(uint16_t* period_us, uint8_t len)
 {
-    for (uint8_t i = 0; i < MIN(len, MAX_CHANNELS); i++) {
+    for (uint8_t i = 0; i < len; i++) {
         period_us[i] = read(i);
     }
 }

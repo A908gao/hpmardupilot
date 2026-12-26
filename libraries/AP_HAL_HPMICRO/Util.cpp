@@ -127,11 +127,15 @@ void Util::free_type(void *ptr, size_t size, AP_HAL::Util::Memory_Type mem_type)
 
 
 /*
-  get safety switch state
+  get safety switch state (delegates to RCOutput, same as ChibiOS)
  */
 Util::safety_state Util::safety_switch_state(void)
 {
-    return (AP_HAL::Util::safety_state)0;
+#if HAL_HAVE_SAFETY_SWITCH
+    return ((RCOutput *)hpmhal.rcout)->_safety_switch_state();
+#else
+    return SAFETY_NONE;
+#endif
 }
 
 /*

@@ -40,7 +40,13 @@ public:
     void trigger_groups(void);
     void timer_tick(void) override;
 
+    /* Safety switch (Pixhawk-style FMU button when IOMCU is off) */
+    bool force_safety_on(void) override;
+    void force_safety_off(void) override;
+    AP_HAL::Util::safety_state _safety_switch_state(void);
+
 private:
+    void safety_update(void);
     struct pwm_group {
         uint8_t mcpwm_group_id;
         PWM_Type *base;
@@ -75,6 +81,18 @@ private:
     bool _initialized;
     rcout_timer_t last_pulse_trigger_us;
     uint16_t trigger_widest_pulse;
+
+    AP_HAL::Util::safety_state safety_state = AP_HAL::Util::SAFETY_DISARMED;
+    uint32_t safety_update_ms;
+    uint8_t safety_press_count;
+    uint8_t safety_led_counter;
+    uint16_t safety_mask; /* channels allowed while safety on */
+
+#if HAL_WITH_IO_MCU
+    /* SERVO1-8 → IOMCU MAIN; local FMU PWM starts at SERVO9 */
+    uint8_t chan_offset = 0;
+    bool iomcu_enabled = false;
+#endif
 
     static pwm_group pwm_group_list[];
     static pwm_chan pwm_chan_list[];
