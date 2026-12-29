@@ -11,18 +11,22 @@ Usage:
 Images are written to build/<board>/bin:
   AP_Bootloader.bin/.hex       bootloader only, flash at 0x80000000
   arducopter.bin/.hex          application only, flash at 0x80020000
+  arducopter.apj               application only, for ground stations and uploader.py
   arducopter_with_bl.bin/.hex  bootloader and application, flash at 0x80000000
 """
 
 from __future__ import annotations
 
 import argparse
+import base64
+import json
 import os
 import shutil
 import struct
 import subprocess
 import sys
 import time
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -47,6 +51,8 @@ ALIASES = {}
 
 FLASH_BASE = 0x80000000
 APP_MAGIC = 0x48504D41
+# Application region, as reported by the bootloader.
+APP_FLASH_SIZE = 0x003E0000
 # Read by the boot ROM before it starts the bootloader.
 NOR_CONFIG_ADDR = FLASH_BASE + 0x400
 NOR_CONFIG_TAG = 0xFCF90002
@@ -302,6 +308,41 @@ def write_images(board: str, name: str, base: int, segments: list[tuple[int, byt
     print("  0x%08x %8u bytes  %s (+ .hex)" % (base, len(image), binary.relative_to(ROOT)))
 
 
+def write_apj(board: str, name: str, data: bytes) -> None:
+    board_id = board_id_for(board)
+    if board_id is None:
+        print("  no APJ_BOARD_ID for %s, skipping %s.apj" % (board, name))
+        return
+    if len(data) > APP_FLASH_SIZE:
+        die("Application is larger than the application flash region")
+    git = subprocess.run(
+        ["git", "rev-parse", "--short=8", "HEAD"], cwd=ROOT, capture_output=True, text=True
+    )
+    # Same fields as the ChibiOS builds; these boards have no external flash.
+    desc = {
+        "board_id": board_id,
+        "magic": "APJFWv1",
+        "description": "Firmware for a %s board" % board,
+        "image": base64.b64encode(zlib.compress(data, 9)).decode("ascii"),
+        "extf_image": base64.b64encode(zlib.compress(b"", 9)).decode("ascii"),
+        "summary": board,
+        "version": "0.1",
+        "image_size": len(data),
+        "extf_image_size": 0,
+        "flash_total": APP_FLASH_SIZE,
+        "image_maxsize": APP_FLASH_SIZE,
+        "flash_free": APP_FLASH_SIZE - len(data),
+        "extflash_total": 0,
+        "extflash_free": 0,
+        "git_identity": git.stdout.strip(),
+        "board_revision": 0,
+        "USBID": "0x%s/0x%s" % (USB_VID.upper(), USB_PID.upper()),
+    }
+    path = ROOT / "build" / board / "bin" / (name + ".apj")
+    path.write_text(json.dumps(desc, indent=4), encoding="ascii")
+    print("  board_id %-3u %8u bytes  %s" % (board_id, len(data), path.relative_to(ROOT)))
+
+
 def load_bootloader_image(elf: Path) -> tuple[int, bytes]:
     """Load the bootloader, refusing one that the boot ROM could not start."""
     start, data = load_flash_image(elf)
@@ -326,6 +367,7 @@ def package_vehicle(board: str, vehicle: str, bl_elf: Path) -> None:
         die("Application header not found, the bootloader would not start this image")
     print("Firmware images:")
     write_images(board, name, app[0], [app])
+    write_apj(board, name, app[1])
     package_bootloader(board, bl_elf)
     write_images(board, name + "_with_bl", FLASH_BASE, [load_bootloader_image(bl_elf), app])
 
