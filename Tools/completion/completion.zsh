@@ -2,4 +2,7 @@
 
 _AP_COMPLETION_DIR=$(builtin cd -q "`dirname "$0"`" > /dev/null && pwd)
 fpath+=$_AP_COMPLETION_DIR/zsh/
+if (( $+functions[compdef] )); then
+  compdef _hpm hpm ./hpm
+fi
 

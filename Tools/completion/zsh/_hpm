@@ -1,0 +1,62 @@
+#compdef hpm
+#autoload
+
+_hpm() {
+  local context state line
+  typeset -A opt_args
+
+  _arguments -C \
+    '(-h --help)'{-h,--help}'[show help]' \
+    '1:command:_hpm_cmds' \
+    '*:: :->args' \
+  && return 0
+
+  case "$state" in
+    (args)
+      _arguments -C \
+        '(-h --help)'{-h,--help}'[show help]' \
+        '--board[board name]:board:_hpm_boards' \
+        '--upload[build and upload app over flight-controller USB]' \
+        '--port[flight-controller USB serial port]:port:_hpm_ports' \
+        '(-j --jobs)'{-j,--jobs}'[parallel jobs]:jobs:' \
+        && return 0
+      ;;
+  esac
+}
+
+_hpm_cmds() {
+  local commands
+  commands=(
+    'configure:select board'
+    'bootloader:build bootloader'
+    'copter:build copter firmware'
+    'heli:build heli firmware'
+    'plane:build plane firmware'
+    'rover:build rover firmware'
+    'sub:build sub firmware'
+    'blimp:build blimp firmware'
+    'antennatracker:build antennatracker firmware'
+  )
+  _describe -t commands 'command' commands && return 0
+}
+
+_hpm_boards() {
+  local boards bin
+  if [[ -x ./hpm ]]; then
+    bin=./hpm
+  elif [[ -x ${words[1]} ]]; then
+    bin=${words[1]}
+  else
+    return 1
+  fi
+  boards=(${(f)"$($bin list_boards 2>/dev/null)"})
+  _describe -t boards 'board' boards && return 0
+}
+
+_hpm_ports() {
+  local ports
+  ports=(/dev/ttyACM*(N) /dev/ttyUSB*(N))
+  _describe -t ports 'port' ports && return 0
+}
+
+_hpm "$@"

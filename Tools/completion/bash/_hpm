@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+
+_hpm_bin()
+{
+    local cmd="${COMP_WORDS[0]}"
+    if [[ -x "$cmd" ]]; then
+        printf '%s\n' "$cmd"
+        return 0
+    fi
+    if [[ -x ./hpm ]]; then
+        printf '%s\n' "./hpm"
+        return 0
+    fi
+    return 1
+}
+
+_hpm_boards()
+{
+    local bin
+    bin=$(_hpm_bin) || return 0
+    "$bin" list_boards 2>/dev/null
+}
+
+_hpm()
+{
+    local cur prev cmd opts bin
+    COMPREPLY=()
+    cur="${COMP_WORDS[COMP_CWORD]}"
+    prev="${COMP_WORDS[COMP_CWORD-1]}"
+    _init_completion -n = || return
+
+    cmd=""
+    local i
+    for ((i = 1; i < COMP_CWORD; i++)); do
+        case "${COMP_WORDS[i]}" in
+            -*) ;;
+            *)
+                cmd="${COMP_WORDS[i]}"
+                break
+                ;;
+        esac
+    done
+
+    case "$prev" in
+        --board)
+            opts=$(_hpm_boards)
+            COMPREPLY=($(compgen -W "${opts}" -- ${cur}))
+            return 0
+            ;;
+        --port)
+            local ports=""
+            local port
+            for port in /dev/ttyACM* /dev/ttyUSB*; do
+                [[ -e "$port" ]] && ports+="$port "
+            done
+            COMPREPLY=($(compgen -W "${ports}" -- ${cur}))
+            return 0
+            ;;
+        -j|--jobs)
+            return 0
+            ;;
+    esac
+
+    if [[ "$cur" == -* ]]; then
+        opts="-h --help"
+        case "$cmd" in
+            configure)
+                opts+=" --board"
+                ;;
+            bootloader)
+                opts+=" --board -j --jobs"
+                ;;
+            copter|heli|plane|rover|sub|blimp|antennatracker)
+                opts+=" --board --upload --port -j --jobs"
+                ;;
+            "")
+                opts+=" --board --upload --port -j --jobs"
+                ;;
+        esac
+        COMPREPLY=($(compgen -W "${opts}" -- ${cur}))
+        return 0
+    fi
+
+    if [[ -z "$cmd" ]]; then
+        opts="configure bootloader copter heli plane rover sub blimp antennatracker"
+        COMPREPLY=($(compgen -W "${opts}" -- ${cur}))
+        return 0
+    fi
+
+    # After the command, --board without a following name can still be completed
+    # when the user types the board directly after --board. Bare words otherwise
+    # have no extra candidates.
+    return 0
+}
+
+complete -F _hpm hpm ./hpm
