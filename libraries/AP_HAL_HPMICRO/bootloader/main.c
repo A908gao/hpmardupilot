@@ -19,6 +19,7 @@
 #define BL_APP_OFFSET        0x00020000UL
 #define BL_APP_BASE          (BL_FLASH_BASE + BL_APP_OFFSET)
 #define BL_FLASH_SIZE        0x00400000UL
+#define BL_FLASH_PAGE        256U
 #define BL_FW_SIZE           (BL_FLASH_SIZE - BL_APP_OFFSET)
 #define BL_APP_MAGIC         0x48504D41UL
 #define BL_HOLD_ADDR         0x0117C100UL
@@ -58,7 +59,7 @@ static uint32_t s_prog_addr;
 static uint32_t s_read_addr;
 static int s_port;
 static bool s_synced;
-static uint8_t s_prog_buf[256] __attribute__((aligned(4)));
+static uint8_t s_prog_buf[BL_FLASH_PAGE] __attribute__((aligned(4)));
 
 static uint64_t now_ms(void)
 {
@@ -281,7 +282,11 @@ static bool flash_program(uint32_t app_off, const uint8_t *src, uint32_t len)
         return false;
     }
     while (len > 0U) {
-        uint32_t chunk = len > sizeof(s_prog_buf) ? sizeof(s_prog_buf) : len;
+        /* A single program operation must not cross a flash page. */
+        uint32_t chunk = BL_FLASH_PAGE - (flash_off % BL_FLASH_PAGE);
+        if (chunk > len) {
+            chunk = len;
+        }
         memcpy(s_prog_buf, src, chunk);
         if (rom_xpi_nor_program(BOARD_APP_XPI_NOR_XPI_BASE, xpi_xfer_channel_auto, &s_nor_cfg,
                                 (const uint32_t *)s_prog_buf, flash_off, chunk) != status_success) {
@@ -429,11 +434,12 @@ static bool handle_command(int cmd)
 
     case PROTO_PROG_MULTI: {
         int arg = cin(200);
-        if (!s_synced || arg < 0 || (arg & 3) || arg > 64 || !((s_prog_addr + (uint32_t)arg) <= BL_FW_SIZE)) {
+        if (!s_synced || arg < 0 || (arg & 3) || !((s_prog_addr + (uint32_t)arg) <= BL_FW_SIZE)) {
             reply(PROTO_INVALID);
             return false;
         }
-        uint8_t buf[64];
+        /* uploader.py and ground stations send up to 252 bytes at a time. */
+        uint8_t buf[256];
         for (int i = 0; i < arg; i++) {
             int c = cin(1000);
             if (c < 0) {
