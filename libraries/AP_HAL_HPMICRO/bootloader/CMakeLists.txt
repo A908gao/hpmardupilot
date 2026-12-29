@@ -3,6 +3,11 @@
 
 cmake_minimum_required(VERSION 3.13)
 
+# The SDK defaults to a RAM build, which leaves out the NOR config block and the
+# boot header. The boot ROM cannot start the bootloader from flash without them.
+set(HPM_BUILD_TYPE flash_xip)
+set(CMAKE_BUILD_TYPE release)
+
 set(CONFIG_CHERRYUSB 1)
 set(CONFIG_USB_DEVICE 1)
 set(CONFIG_USB_DEVICE_CDC_ACM 1)
