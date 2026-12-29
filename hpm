@@ -7,6 +7,11 @@ Usage:
   ./hpm copter
   ./hpm copter --upload
   ./hpm distclean
+
+Images are written to build/<board>/bin:
+  AP_Bootloader.bin/.hex       bootloader only, flash at 0x80000000
+  arducopter.bin/.hex          application only, flash at 0x80020000
+  arducopter_with_bl.bin/.hex  bootloader and application, flash at 0x80000000
 """
 
 from __future__ import annotations
@@ -39,6 +44,14 @@ VEHICLES = (
 
 # Board names are the hwdef directory names.
 ALIASES = {}
+
+FLASH_BASE = 0x80000000
+APP_MAGIC = 0x48504D41
+# Read by the boot ROM before it starts the bootloader.
+NOR_CONFIG_ADDR = FLASH_BASE + 0x400
+NOR_CONFIG_TAG = 0xFCF90002
+BOOT_HEADER_ADDR = FLASH_BASE + 0x1000
+BOOT_HEADER_TAG = 0xBF
 
 USB_VID = "34b7"
 USB_PID = "ffff"
@@ -225,11 +238,102 @@ def cmd_distclean() -> None:
     print("Build artifacts removed")
 
 
-def cmd_bootloader(board_name: str | None, jobs: int | None) -> None:
-    board = require_board(board_name)
-    board_dir = BOARD_SEARCH_PATH / board
-    if not (board_dir / (board + ".yaml")).is_file():
-        die("Board %s has no bootloader board directory: %s" % (board, board_dir))
+def load_flash_image(elf: Path) -> tuple[int, bytes]:
+    """Return (flash address, contents) of the image objcopy wrote beside elf.
+
+    A .bin carries no address, and the bootloader one starts at the NOR config
+    block rather than at the start of flash, so take the address from the ELF.
+    """
+    raw = elf.read_bytes()
+    if raw[:6] != b"\x7fELF\x01\x01":
+        die("Not a 32-bit little-endian ELF: %s" % elf)
+    phoff = struct.unpack_from("<I", raw, 28)[0]
+    phentsize, phnum = struct.unpack_from("<HH", raw, 42)
+    spans = []
+    for i in range(phnum):
+        p_type, _, _, paddr, filesz = struct.unpack_from("<5I", raw, phoff + i * phentsize)
+        if p_type == 1 and filesz:
+            spans.append((paddr, paddr + filesz))
+    if not spans:
+        die("No loadable data in %s" % elf)
+    start = min(span[0] for span in spans)
+    end = max(span[1] for span in spans)
+    data = elf.with_suffix(".bin").read_bytes()
+    if len(data) != end - start:
+        die("%s does not match %s" % (elf.with_suffix(".bin"), elf.name))
+    return start, data
+
+
+def write_hex(path: Path, segments: list[tuple[int, bytes]]) -> None:
+    def record(rectype: int, addr: int, payload: bytes) -> str:
+        body = struct.pack(">BHB", len(payload), addr, rectype) + payload
+        return ":%s%02X\n" % (body.hex().upper(), -sum(body) & 0xFF)
+
+    lines = []
+    upper = None
+    for base, data in segments:
+        off = 0
+        while off < len(data):
+            addr = base + off
+            if addr >> 16 != upper:
+                upper = addr >> 16
+                lines.append(record(4, 0, struct.pack(">H", upper)))
+            # A record must not cross a 64K boundary.
+            count = min(16, len(data) - off, 0x10000 - (addr & 0xFFFF))
+            lines.append(record(0, addr & 0xFFFF, data[off : off + count]))
+            off += count
+    lines.append(record(1, 0, b""))
+    path.write_text("".join(lines), encoding="ascii")
+
+
+def write_images(board: str, name: str, base: int, segments: list[tuple[int, bytes]]) -> None:
+    """Write name.bin, padded so that it starts at base, and name.hex."""
+    out_dir = ROOT / "build" / board / "bin"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    image = bytearray()
+    for addr, data in segments:
+        gap = addr - base - len(image)
+        if gap < 0:
+            die("Image segments overlap at 0x%08x" % addr)
+        image += b"\xff" * gap + data
+    binary = out_dir / (name + ".bin")
+    binary.write_bytes(image)
+    write_hex(out_dir / (name + ".hex"), segments)
+    print("  0x%08x %8u bytes  %s (+ .hex)" % (base, len(image), binary.relative_to(ROOT)))
+
+
+def load_bootloader_image(elf: Path) -> tuple[int, bytes]:
+    """Load the bootloader, refusing one that the boot ROM could not start."""
+    start, data = load_flash_image(elf)
+    header = BOOT_HEADER_ADDR - NOR_CONFIG_ADDR
+    if (
+        start != NOR_CONFIG_ADDR
+        or struct.unpack_from("<I", data)[0] != NOR_CONFIG_TAG
+        or data[header] != BOOT_HEADER_TAG
+    ):
+        die("Bootloader has no NOR config or boot header, it would not start: %s" % elf)
+    return start, data
+
+
+def package_bootloader(board: str, elf: Path) -> None:
+    write_images(board, "AP_Bootloader", FLASH_BASE, [load_bootloader_image(elf)])
+
+
+def package_vehicle(board: str, vehicle: str, bl_elf: Path) -> None:
+    name = "ardu" + vehicle
+    app = load_flash_image(app_bin(board, vehicle).with_suffix(".elf"))
+    if struct.unpack_from("<I", app[1])[0] != APP_MAGIC:
+        die("Application header not found, the bootloader would not start this image")
+    print("Firmware images:")
+    write_images(board, name, app[0], [app])
+    package_bootloader(board, bl_elf)
+    write_images(board, name + "_with_bl", FLASH_BASE, [load_bootloader_image(bl_elf), app])
+
+
+def build_bootloader(board: str, jobs: int | None) -> Path:
+    """Build the bootloader and return its ELF, or exit if it is not usable."""
+    if not (BOARD_SEARCH_PATH / board / (board + ".yaml")).is_file():
+        die("Board %s has no bootloader board directory: %s" % (board, BOARD_SEARCH_PATH / board))
     env = setup_env()
     build_dir = bootloader_dir(board)
     cache = build_dir / "CMakeCache.txt"
@@ -253,16 +357,26 @@ def cmd_bootloader(board_name: str | None, jobs: int | None) -> None:
         )
     run(["cmake", "--build", str(build_dir), "-j", jobs_arg(jobs)], env)
     elf = build_dir / "output" / "demo.elf"
-    binary = build_dir / "output" / "demo.bin"
-    if not elf.is_file():
-        die("Bootloader build finished, but %s was not generated" % elf)
+    for output in (elf, elf.with_suffix(".bin")):
+        if not output.is_file():
+            die("Bootloader build finished, but %s was not generated" % output)
+    load_bootloader_image(elf)
+    return elf
+
+
+def cmd_bootloader(board_name: str | None, jobs: int | None) -> None:
+    board = require_board(board_name)
+    elf = build_bootloader(board, jobs)
     print("bootloader: %s" % elf)
-    if binary.is_file():
-        print("bootloader bin: %s (%u bytes)" % (binary, binary.stat().st_size))
+    print("Firmware images:")
+    package_bootloader(board, elf)
 
 
 def cmd_vehicle(vehicle: str, board_name: str | None, jobs: int | None) -> Path:
     board = require_board(board_name)
+    # The application is linked to run behind the bootloader and cannot start
+    # without it, so do not build one unless the bootloader is good.
+    bl_elf = build_bootloader(board, jobs)
     env = setup_env()
     configured = ROOT / "build" / board
     if not configured.is_dir():
@@ -273,6 +387,7 @@ def cmd_vehicle(vehicle: str, board_name: str | None, jobs: int | None) -> Path:
     if not binary.is_file():
         die("Build finished, but %s was not generated" % binary)
     print("%s: %s (%u bytes)" % (vehicle, binary, binary.stat().st_size))
+    package_vehicle(board, vehicle, bl_elf)
     return binary
 
 
