@@ -7,6 +7,8 @@
 #include "hpm_uart_drv.h"
 #include "hpm_clock_drv.h"
 #include "hpm_gpio_drv.h"
+#include "hpm_gptmr_drv.h"
+#include "hpm_trgm_drv.h"
 #include "hpm_romapi.h"
 #include "hpm_l1c_drv.h"
 #include "hpm_mchtmr_drv.h"
@@ -49,6 +51,11 @@
 #define PROTO_SET_BAUD       0x33
 #define PROTO_CHIP_FULL_ERASE 0x40
 
+/* Orange is full red plus this share of green, in percent. */
+#define LED_ORANGE_GREEN     35U
+/* Give up on an upload that has gone quiet and show the idle pattern again. */
+#define FLASHING_TIMEOUT_MS  3000U
+
 #define PORT_NONE 0
 #define PORT_UART 1
 #define PORT_USB  2
@@ -59,6 +66,8 @@ static uint32_t s_prog_addr;
 static uint32_t s_read_addr;
 static int s_port;
 static bool s_synced;
+static bool s_flashing;
+static uint64_t s_flashing_ms;
 static uint8_t s_prog_buf[BL_FLASH_PAGE] __attribute__((aligned(4)));
 
 static uint64_t now_ms(void)
@@ -82,10 +91,60 @@ static void led_blue_set(bool on)
                    on ? BOARD_LED_ON_LEVEL : BOARD_LED_OFF_LEVEL);
 }
 
+/* Dimmed in hardware, because the CPU is stalled while flash is erased. */
+static void led_green_dim(bool on)
+{
+    static bool active;
+
+    if (on == active) {
+        return;
+    }
+    active = on;
+#ifdef BOARD_G_PWM_TIMER
+    if (on) {
+        gptmr_channel_config_t cfg;
+        trgm_output_t out = { false, trgm_output_same_as_input, BOARD_G_PWM_TRGM_IN };
+        uint32_t period;
+
+        clock_add_to_group(BOARD_G_PWM_TIMER_CLK, 0);
+        period = clock_get_frequency(BOARD_G_PWM_TIMER_CLK) / 1000U;
+        gptmr_channel_get_default_config(BOARD_G_PWM_TIMER, &cfg);
+        cfg.debug_mode = false;
+        cfg.reload = period;
+        /* The LED is active low: high until cmp[0], then low until reload. */
+        cfg.cmp_initial_polarity_high = true;
+        cfg.cmp[0] = period / 100U * (100U - LED_ORANGE_GREEN);
+        cfg.cmp[1] = period;
+        gptmr_channel_config(BOARD_G_PWM_TIMER, BOARD_G_PWM_TIMER_CH, &cfg, true);
+        trgm_output_config(BOARD_G_PWM_TRGM, BOARD_G_PWM_TRGM_OUT, &out);
+        trgm_enable_io_output(BOARD_G_PWM_TRGM, 1UL << BOARD_G_PWM_TRGM_OUT);
+        HPM_IOC->PAD[BOARD_G_PWM_PAD].FUNC_CTL = BOARD_G_PWM_PAD_FUNC;
+        return;
+    }
+    HPM_IOC->PAD[BOARD_G_PWM_PAD].FUNC_CTL = BOARD_G_PWM_PAD_GPIO;
+    trgm_disable_io_output(BOARD_G_PWM_TRGM, 1UL << BOARD_G_PWM_TRGM_OUT);
+    gptmr_stop_counter(BOARD_G_PWM_TIMER, BOARD_G_PWM_TIMER_CH);
+#endif
+    gpio_write_pin(BOARD_G_GPIO_CTRL, BOARD_G_GPIO_INDEX, BOARD_G_GPIO_PIN,
+                   on ? BOARD_LED_ON_LEVEL : BOARD_LED_OFF_LEVEL);
+}
+
+/* Idle: solid blue, blinking red. Writing firmware: solid orange. */
 static void boot_leds_update(void)
 {
-    led_blue_set(true);
-    led_red_set(((now_ms() / 100U) & 1U) != 0U);
+    if (s_flashing && (now_ms() - s_flashing_ms) > FLASHING_TIMEOUT_MS) {
+        s_flashing = false;
+    }
+    led_blue_set(!s_flashing);
+    led_red_set(s_flashing || ((now_ms() / 100U) & 1U) != 0U);
+    led_green_dim(s_flashing);
+}
+
+static void flashing_active(void)
+{
+    s_flashing = true;
+    s_flashing_ms = now_ms();
+    boot_leds_update();
 }
 
 static void bootloader_pma_init(void)
@@ -345,6 +404,7 @@ static void jump_to_app(uint32_t entry)
 {
     led_red_set(false);
     led_blue_set(false);
+    led_green_dim(false);
     bl_usb_stop();
     clear_csr(CSR_MSTATUS, CSR_MSTATUS_MIE_MASK);
     fencei();
@@ -424,10 +484,12 @@ static bool handle_command(int cmd)
             reply(PROTO_INVALID);
             return false;
         }
+        flashing_active();
         if (!flash_erase_app()) {
             reply(PROTO_FAILED);
             return false;
         }
+        flashing_active();
         s_prog_addr = 0;
         reply(PROTO_OK);
         return true;
@@ -452,6 +514,7 @@ static bool handle_command(int cmd)
             reply(PROTO_INVALID);
             return false;
         }
+        flashing_active();
         if (!flash_program(s_prog_addr, buf, (uint32_t)arg)) {
             reply(PROTO_FAILED);
             return false;
@@ -483,6 +546,7 @@ static bool handle_command(int cmd)
             reply(PROTO_INVALID);
             return false;
         }
+        flashing_active();
         uint32_t crc = 0;
         uint8_t buf[256];
         for (uint32_t off = 0; off < BL_FW_SIZE; off += sizeof(buf)) {
@@ -492,6 +556,7 @@ static bool handle_command(int cmd)
             }
             crc = crc32_update(crc, buf, sizeof(buf));
         }
+        flashing_active();
         cout_u32(crc);
         reply(PROTO_OK);
         return true;
