@@ -2,16 +2,18 @@
 """HPM board build and USB upload helper.
 
 Usage:
-  ./hpm configure --board hpm6x
+  ./hpm configure --board siyi_v6_hpm
   ./hpm bootloader --board
   ./hpm copter
   ./hpm copter --upload
+  ./hpm distclean
 """
 
 from __future__ import annotations
 
 import argparse
 import os
+import shutil
 import struct
 import subprocess
 import sys
@@ -35,16 +37,8 @@ VEHICLES = (
     "antennatracker",
 )
 
-# Short names accepted on the command line.
-ALIASES = {
-    "hpm6x": "fmuv6x_hpm",
-    "hpm-6x": "fmuv6x_hpm",
-    "v6x": "fmuv6x_hpm",
-    "fmuv6x": "fmuv6x_hpm",
-    "fmu-v6x": "fmuv6x_hpm",
-    "fmuv6xhpm": "fmuv6x_hpm",
-    "fmuv6x_hpm": "fmuv6x_hpm",
-}
+# Board names are the hwdef directory names.
+ALIASES = {}
 
 USB_VID = "34b7"
 USB_PID = "ffff"
@@ -76,26 +70,14 @@ def known_boards() -> list[str]:
     return names
 
 
-def board_completion_names() -> list[str]:
-    names = []
-    for alias in sorted(ALIASES):
-        if alias not in names:
-            names.append(alias)
-    for board in known_boards():
-        if board not in names:
-            names.append(board)
-    return names
-
-
 def resolve_board(name: str | None) -> str:
     if not name:
-        die("请指定 --board，例如: ./hpm configure --board hpm6x")
+        die("Specify --board, for example: ./hpm configure --board siyi_v6_hpm")
     key = name.strip()
     boards = known_boards()
     canonical = ALIASES.get(key, ALIASES.get(key.lower(), key))
     if canonical not in boards:
-        aliases = ", ".join(sorted(set(ALIASES) | set(boards)))
-        die("未知板型 %s。可用: %s" % (name, aliases))
+        die("Unknown board %s. Available: %s" % (name, ", ".join(boards)))
     return canonical
 
 
@@ -133,7 +115,7 @@ def require_board(requested: str | None) -> str:
         return board
     saved = load_saved_board()
     if not saved:
-        die("还没有选择板型。先执行: ./hpm configure --board hpm6x")
+        die("No board selected. Run: ./hpm configure --board siyi_v6_hpm")
     return resolve_board(saved)
 
 
@@ -157,10 +139,10 @@ def setup_env() -> dict[str, str]:
             toolchain = cand
             break
     if toolchain is None:
-        die("找不到 riscv32-unknown-elf-gcc。请设置 HPM_TOOLCHAIN。")
+        die("Cannot find riscv32-unknown-elf-gcc. Set HPM_TOOLCHAIN.")
     sdk = Path(env.get("HPM_SDK_BASE") or (ROOT / "modules" / "hpm_sdk"))
     if not sdk.is_dir():
-        die("找不到 HPM SDK: %s" % sdk)
+        die("Cannot find HPM SDK: %s" % sdk)
     env["PATH"] = str(toolchain / "bin") + os.pathsep + env.get("PATH", "")
     env["HPM_SDK_BASE"] = str(sdk)
     env["GNURISCV_TOOLCHAIN_PATH"] = str(toolchain)
@@ -171,7 +153,7 @@ def run(cmd: list[str], env: dict[str, str]) -> None:
     print("+", " ".join(cmd))
     proc = subprocess.run(cmd, cwd=ROOT, env=env)
     if proc.returncode != 0:
-        die("命令失败: %s" % " ".join(cmd), proc.returncode)
+        die("Command failed: %s" % " ".join(cmd), proc.returncode)
 
 
 def jobs_arg(jobs: int | None) -> str:
@@ -224,16 +206,30 @@ def cmd_configure(board_name: str, jobs: int | None) -> None:
     env = setup_env()
     run(["./waf", "configure", "--board", board], env)
     save_board(board)
-    print("已选择板型: %s" % board)
+    print("Selected board: %s" % board)
     if board_name != board:
-        print("命令别名 %s 对应 %s" % (board_name, board))
+        print("Alias %s maps to %s" % (board_name, board))
+
+
+def cmd_distclean() -> None:
+    # waf distclean removes its own out dir; bootloader CMake trees live beside it.
+    subprocess.run(["./waf", "distclean"], cwd=ROOT)
+    build_dir = ROOT / "build"
+    if build_dir.exists():
+        shutil.rmtree(build_dir)
+    lock = ROOT / ".lock-waf_linux_build"
+    if lock.exists():
+        lock.unlink()
+    if build_dir.exists():
+        die("distclean failed, build directory still exists")
+    print("Build artifacts removed")
 
 
 def cmd_bootloader(board_name: str | None, jobs: int | None) -> None:
     board = require_board(board_name)
     board_dir = BOARD_SEARCH_PATH / board
     if not (board_dir / (board + ".yaml")).is_file():
-        die("板型 %s 还没有 bootloader 板级目录: %s" % (board, board_dir))
+        die("Board %s has no bootloader board directory: %s" % (board, board_dir))
     env = setup_env()
     build_dir = bootloader_dir(board)
     cache = build_dir / "CMakeCache.txt"
@@ -259,7 +255,7 @@ def cmd_bootloader(board_name: str | None, jobs: int | None) -> None:
     elf = build_dir / "output" / "demo.elf"
     binary = build_dir / "output" / "demo.bin"
     if not elf.is_file():
-        die("bootloader 编译结束，但没有生成 %s" % elf)
+        die("Bootloader build finished, but %s was not generated" % elf)
     print("bootloader: %s" % elf)
     if binary.is_file():
         print("bootloader bin: %s (%u bytes)" % (binary, binary.stat().st_size))
@@ -275,7 +271,7 @@ def cmd_vehicle(vehicle: str, board_name: str | None, jobs: int | None) -> Path:
     run(["./waf", vehicle, "-j", jobs_arg(jobs)], env)
     binary = app_bin(board, vehicle)
     if not binary.is_file():
-        die("编译结束，但没有生成 %s" % binary)
+        die("Build finished, but %s was not generated" % binary)
     print("%s: %s (%u bytes)" % (vehicle, binary, binary.stat().st_size))
     return binary
 
@@ -323,7 +319,7 @@ def wait_for_product(product: str, timeout: float) -> str:
             if item["product"] == product and Path(item["port"]).exists():
                 return item["port"]
         time.sleep(0.2)
-    die("等待 %s 超时。请确认飞控 USB 已接到这台电脑。" % product)
+    die("Timed out waiting for %s. Confirm the flight controller USB is connected to this computer." % product)
     return ""
 
 
@@ -344,13 +340,13 @@ class BootLink:
         self.ser.timeout = timeout
         data = self.ser.read(n)
         if len(data) != n:
-            raise RuntimeError("等待 %d 字节超时，只收到 %d" % (n, len(data)))
+            raise RuntimeError("Timed out waiting for %d bytes, received %d" % (n, len(data)))
         return data
 
     def sync(self, timeout: float = 2) -> None:
         data = self.recv(2, timeout)
         if data[0] != INSYNC or data[1] != OK:
-            raise RuntimeError("bootloader 同步失败: %r" % data)
+            raise RuntimeError("Bootloader sync failed: %r" % data)
 
     def get_sync(self) -> None:
         self.ser.reset_input_buffer()
@@ -367,12 +363,12 @@ class BootLink:
 def reboot_app_to_bootloader(port: str) -> None:
     from pymavlink import mavutil
 
-    print("飞控应用正在运行，通过 USB 重启进入 bootloader: %s" % port)
+    print("Flight controller app is running, rebooting over USB into the bootloader: %s" % port)
     mav = mavutil.mavlink_connection(port, baud=115200)
     try:
         heartbeat = mav.wait_heartbeat(timeout=5)
         if heartbeat is None:
-            die("飞控 USB 已打开，但没有收到 MAVLink 心跳")
+            die("Flight controller USB opened, but no MAVLink heartbeat was received")
         target_system = mav.target_system or 1
         target_component = mav.target_component or 1
         mav.mav.command_long_send(
@@ -398,7 +394,7 @@ def reboot_app_to_bootloader(port: str) -> None:
                 continue
             if msg.command == mavutil.mavlink.MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN:
                 if msg.result != mavutil.mavlink.MAV_RESULT_ACCEPTED:
-                    die("飞控拒绝重启进入 bootloader，result=%u。请确认飞控未解锁。" % msg.result)
+                    die("Flight controller refused reboot into bootloader, result=%u. Confirm the vehicle is disarmed." % msg.result)
                 break
     finally:
         try:
@@ -411,20 +407,20 @@ def reboot_app_to_bootloader(port: str) -> None:
 def ensure_bootloader_port(explicit_port: str | None) -> str:
     if explicit_port:
         if not Path(explicit_port).exists():
-            die("串口不存在: %s" % explicit_port)
+            die("Serial port does not exist: %s" % explicit_port)
         return explicit_port
 
     ports = find_fc_ports()
     for item in ports:
         if item["product"] == BL_PRODUCT:
-            print("发现 bootloader: %s" % item["port"])
+            print("Found bootloader: %s" % item["port"])
             return item["port"]
     app_ports = [item["port"] for item in ports if item["product"] == APP_PRODUCT]
     if not app_ports:
-        die("没有找到飞控 USB。当前需要枚举为 HPM Ardupilot 或 HPM Bootloader。")
+        die("Flight controller USB not found. It must enumerate as HPM Ardupilot or HPM Bootloader.")
     reboot_app_to_bootloader(app_ports[0])
     port = wait_for_product(BL_PRODUCT, 15)
-    print("bootloader 已就绪: %s" % port)
+    print("Bootloader ready: %s" % port)
     return port
 
 
@@ -455,13 +451,13 @@ def upload_image(port: str, image_path: Path, expect_board_id: int | None) -> No
         )
         if expect_board_id is not None and board_id != expect_board_id:
             raise RuntimeError(
-                "板型不匹配: bootloader board_id=%u, 当前固件期望 %u"
+                "Board mismatch: bootloader board_id=%u, firmware expects %u"
                 % (board_id, expect_board_id)
             )
         if len(image) > fw_size:
-            raise RuntimeError("固件大于可写 Flash 区域")
+            raise RuntimeError("Firmware is larger than the writable flash region")
 
-        print("擦除应用区")
+        print("Erasing application flash")
         link.send(bytes([CHIP_ERASE, EOC]))
         erase_deadline = time.time() + 90
         while True:
@@ -470,9 +466,9 @@ def upload_image(port: str, image_path: Path, expect_board_id: int | None) -> No
                 break
             except Exception:
                 if time.time() > erase_deadline:
-                    raise RuntimeError("擦除超时")
+                    raise RuntimeError("Erase timed out")
 
-        print("写入固件")
+        print("Writing firmware")
         total = len(image)
         for off in range(0, total, 64):
             chunk = image[off : off + 64]
@@ -481,7 +477,7 @@ def upload_image(port: str, image_path: Path, expect_board_id: int | None) -> No
             if off and off % (64 * 256) == 0:
                 print("  %u / %u" % (off, total))
 
-        print("校验 CRC")
+        print("Verifying CRC")
         padded = image + b"\xff" * (fw_size - len(image))
         expect = crc32(padded)
         link.send(bytes([GET_CRC, EOC]))
@@ -489,22 +485,22 @@ def upload_image(port: str, image_path: Path, expect_board_id: int | None) -> No
         link.sync(timeout=5)
         print("crc expect=0x%08x got=0x%08x" % (expect, got))
         if got != expect:
-            raise RuntimeError("CRC 不匹配")
+            raise RuntimeError("CRC mismatch")
 
-        print("启动应用")
+        print("Starting application")
         link.send(bytes([BOOT, EOC]))
         link.sync(timeout=3)
     finally:
         link.close()
 
     app_port = wait_for_product(APP_PRODUCT, 15)
-    print("上传完成，应用已启动: %s" % app_port)
+    print("Upload complete, application started: %s" % app_port)
 
 
 def cmd_upload(vehicle: str, board_name: str | None, port: str | None, binary: Path) -> None:
     board = require_board(board_name)
     if not binary.is_file():
-        die("没有可上传的固件: %s" % binary)
+        die("No firmware to upload: %s" % binary)
     expect_id = board_id_for(board)
     bl_port = ensure_bootloader_port(port)
     # Give the CDC port a moment after enumeration.
@@ -512,32 +508,32 @@ def cmd_upload(vehicle: str, board_name: str | None, port: str | None, binary: P
     try:
         upload_image(bl_port, binary, expect_id)
     except Exception as exc:
-        die("USB 上传失败: %s" % exc)
+        die("USB upload failed: %s" % exc)
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="./hpm",
-        description="HPM 飞控编译和 USB 升级",
+        description="HPM flight controller build and USB upload",
     )
     parser.add_argument(
         "command",
-        help="configure / bootloader / copter / plane / rover ...",
+        help="configure / bootloader / copter / distclean / plane / rover ...",
     )
     parser.add_argument(
         "--board",
         nargs="?",
         const="",
         default=None,
-        help="板型，例如 hpm6x。bootloader 可只写 --board，沿用已选板型",
+        help="Board name, for example siyi_v6_hpm. bootloader may use --board alone to keep the selected board",
     )
     parser.add_argument(
         "--upload",
         action="store_true",
-        help="编译后通过飞控 USB 把应用上传到已烧录的 bootloader",
+        help="After building, upload the application over flight-controller USB to the flashed bootloader",
     )
-    parser.add_argument("--port", default=None, help="指定飞控 USB 串口，默认自动查找")
-    parser.add_argument("-j", "--jobs", type=int, default=None, help="并行编译任务数")
+    parser.add_argument("--port", default=None, help="Flight controller USB serial port. Default is auto-detect")
+    parser.add_argument("-j", "--jobs", type=int, default=None, help="Number of parallel build jobs")
     return parser
 
 
@@ -547,18 +543,24 @@ def main() -> None:
     command = args.command
 
     if command == "list_boards":
-        print("\n".join(board_completion_names()))
+        print("\n".join(known_boards()))
+        return
+
+    if command == "distclean":
+        if args.upload:
+            die("distclean does not support --upload")
+        cmd_distclean()
         return
 
     if command == "configure":
         if args.upload:
-            die("configure 不支持 --upload")
+            die("configure does not support --upload")
         cmd_configure(args.board, args.jobs)
         return
 
     if command == "bootloader":
         if args.upload:
-            die("bootloader 目前只编译，不通过 USB 上传。飞控需先用调试器烧录 bootloader。")
+            die("bootloader is build-only and is not uploaded over USB. Flash the bootloader with the debugger first.")
         cmd_bootloader(args.board or None, args.jobs)
         return
 
@@ -572,7 +574,7 @@ def main() -> None:
             cmd_vehicle(command, args.board or None, args.jobs)
         return
 
-    die("未知命令 %s。可用: configure, bootloader, %s" % (command, ", ".join(VEHICLES)))
+    die("Unknown command %s. Available: configure, bootloader, distclean, %s" % (command, ", ".join(VEHICLES)))
 
 
 if __name__ == "__main__":

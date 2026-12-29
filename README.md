@@ -1,6 +1,6 @@
 # ArduPilot Project
 
-**HPM6750 / FMU V6X 精简树**：见 [HPM.md](HPM.md)。目标板 `fmuv6x_hpm`，HAL 为 FreeRTOS（`AP_HAL_HPMICRO`），保留 SITL。
+**HPM6750 / FMU V6X 精简树**：见 [HPM.md](HPM.md)。目标板 `siyi_v6_hpm`，HAL 为 FreeRTOS（`AP_HAL_HPMICRO`），保留 SITL。
 
 <a href="https://ardupilot.org/discord"><img src="https://img.shields.io/discord/674039678562861068.svg" alt="Discord">
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Post-flash memory acceptance gate for fmuv6x_hpm.
+# Post-flash memory acceptance gate for siyi_v6_hpm.
 # Fail if free heap is too low or FC is not producing heartbeats.
 #
 # Usage: bash Tools/hpmicro/hpm_mem_gate.sh [port]

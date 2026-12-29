@@ -17,7 +17,7 @@
 
 void init_uart_pins(UART_Type *ptr)
 {
-    /* Pins match SCH_v6x_fmu_hpm / fmuv6x_hpm hwdef */
+    /* Pins match SCH_v6x_fmu_hpm / siyi_v6_hpm hwdef */
     if (ptr == HPM_UART0) {
         HPM_IOC->PAD[IOC_PAD_PY07].FUNC_CTL = IOC_PY07_FUNC_CTL_UART0_RXD;
         HPM_IOC->PAD[IOC_PAD_PY06].FUNC_CTL = IOC_PY06_FUNC_CTL_UART0_TXD;
@@ -193,7 +193,7 @@ void init_i2c_pins_as_gpio(I2C_Type *ptr)
 void init_i2c_pins(I2C_Type *ptr)
 {
     if (ptr == HPM_I2C0) {
-        /* fmuv6x: I2C0 on PB10/PB11 (GPS1), not PZ10/PZ11 */
+        /* siyi_v6_hpm: I2C0 on PB10/PB11 (GPS1), not PZ10/PZ11 */
         HPM_IOC->PAD[IOC_PAD_PB11].FUNC_CTL = IOC_PB11_FUNC_CTL_I2C0_SCL
                                             | IOC_PAD_FUNC_CTL_LOOP_BACK_MASK;
         HPM_IOC->PAD[IOC_PAD_PB10].FUNC_CTL = IOC_PB10_FUNC_CTL_I2C0_SDA
@@ -243,7 +243,7 @@ void init_femc_pins(void)
     HPM_IOC->PAD[IOC_PAD_PD10].FUNC_CTL = IOC_PAD_FUNC_CTL_ALT_SELECT_SET(12);
     HPM_IOC->PAD[IOC_PAD_PD09].FUNC_CTL = IOC_PAD_FUNC_CTL_ALT_SELECT_SET(12);
     HPM_IOC->PAD[IOC_PAD_PD08].FUNC_CTL = IOC_PAD_FUNC_CTL_ALT_SELECT_SET(12);
-    /* PD06/PD07 are UART5 (IOMCU) on fmuv6x_hpm — do not claim for FEMC. */
+    /* PD06/PD07 are UART5 (IOMCU) on siyi_v6_hpm — do not claim for FEMC. */
     HPM_IOC->PAD[IOC_PAD_PD05].FUNC_CTL = IOC_PAD_FUNC_CTL_ALT_SELECT_SET(12);
     HPM_IOC->PAD[IOC_PAD_PD04].FUNC_CTL = IOC_PAD_FUNC_CTL_ALT_SELECT_SET(12);
     HPM_IOC->PAD[IOC_PAD_PD03].FUNC_CTL = IOC_PAD_FUNC_CTL_ALT_SELECT_SET(12);
@@ -257,7 +257,7 @@ void init_femc_pins(void)
     HPM_IOC->PAD[IOC_PAD_PC21].FUNC_CTL = IOC_PAD_FUNC_CTL_ALT_SELECT_SET(12);    /* SRAM #WE */
     HPM_IOC->PAD[IOC_PAD_PC17].FUNC_CTL = IOC_PAD_FUNC_CTL_ALT_SELECT_SET(12);
     HPM_IOC->PAD[IOC_PAD_PC15].FUNC_CTL = IOC_PAD_FUNC_CTL_ALT_SELECT_SET(12);
-    /* PC13 is VDD_3V3_ETH_EN on fmuv6x_hpm — not FEMC */
+    /* PC13 is VDD_3V3_ETH_EN on siyi_v6_hpm — not FEMC */
     HPM_IOC->PAD[IOC_PAD_PC12].FUNC_CTL = IOC_PAD_FUNC_CTL_ALT_SELECT_SET(12);
     HPM_IOC->PAD[IOC_PAD_PC11].FUNC_CTL = IOC_PAD_FUNC_CTL_ALT_SELECT_SET(12);
     HPM_IOC->PAD[IOC_PAD_PC10].FUNC_CTL = IOC_PAD_FUNC_CTL_ALT_SELECT_SET(12);
@@ -487,7 +487,7 @@ void init_acmp_pins(void)
 
 void init_enet_pins(ENET_Type *ptr)
 {
-    /* fmuv6x_hpm: ENET0 RMII ↔ LAN8742A (SCH ETH0_* / VDD_3V3_ETH_EN) */
+    /* siyi_v6_hpm: ENET0 RMII ↔ LAN8742A (SCH ETH0_* / VDD_3V3_ETH_EN) */
     if (ptr == HPM_ENET0) {
         /* PHY 3V3 enable — active high */
         HPM_IOC->PAD[IOC_PAD_PC13].FUNC_CTL = IOC_PC13_FUNC_CTL_GPIO_C_13;
@@ -516,7 +516,7 @@ void init_enet_pins(ENET_Type *ptr)
         HPM_IOC->PAD[IOC_PAD_PE31].FUNC_CTL = IOC_PE31_FUNC_CTL_ETH0_REFCLK;
 #endif
     } else if (ptr == HPM_ENET1) {
-        /* Not used on fmuv6x_hpm — keep EVK-style stub for SDK samples */
+        /* Not used on siyi_v6_hpm — keep EVK-style stub for SDK samples */
         HPM_IOC->PAD[IOC_PAD_PE26].FUNC_CTL = IOC_PE26_FUNC_CTL_GPIO_E_26;
 
         HPM_IOC->PAD[IOC_PAD_PD11].FUNC_CTL = IOC_PD11_FUNC_CTL_ETH1_MDC;
@@ -660,7 +660,7 @@ void init_clk_obs_pins(void)
 void init_rgb_pwm_pins(void)
 {
     /*
-     * fmuv6x_hpm: do NOT touch PB11 — that is I2C0 SCL (GPS1 / IIS2MDC).
+     * siyi_v6_hpm: do NOT touch PB11 — that is I2C0 SCL (GPS1 / IIS2MDC).
      * Board RGB LEDs are GPIO on PB12/PB09/PB05 (see hwdef HPMICRO_GPIO 2..4).
      * Legacy EVK RGB-PWM used PB11 as red; remapping it here wedges GPS1 I2C.
      */

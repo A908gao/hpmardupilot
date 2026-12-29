@@ -1,11 +1,11 @@
-# HPM ArduPilot（fmuv6x_hpm）
+# HPM ArduPilot（siyi_v6_hpm）
 
 本仓库是面向 **HPMicro HPM6750 / FMU V6X** 的 ArduPilot 精简树：
 
 - HAL：`AP_HAL_HPMICRO`（FreeRTOS + hpm_sdk）
 - 仿真：保留 SITL
 - 已去掉 ChibiOS / ESP32 / Linux SBC / QURT HAL 与 `modules/ChibiOS`
-- 目标板：`fmuv6x_hpm`（ICM45686、ICP20100、SPI0 FRAM、USB MAVLink）
+- 目标板：`siyi_v6_hpm`（ICM45686、ICP20100、SPI0 FRAM、USB MAVLink）
 
 ## 编译
 
@@ -22,9 +22,9 @@ cd hpmardupilot
 
 ```bash
 source Tools/hpmicro/hpm_env.sh
-./waf configure --board fmuv6x_hpm
+./waf configure --board siyi_v6_hpm
 ./waf copter -j$(nproc)
-./Tools/hpmicro/hpm_flash_fmuv6x.sh
+./Tools/hpmicro/hpm_flash_siyi_v6_hpm.sh
 ```
 
 SITL：
@@ -34,7 +34,7 @@ SITL：
 ./waf copter -j$(nproc)
 ```
 
-不要把 `sitl` 与 `fmuv6x_hpm` 的 `build/c4che` 混用；切换板型时删掉另一侧的 `*_cache.py`。
+不要把 `sitl` 与 `siyi_v6_hpm` 的 `build/c4che` 混用；切换板型时删掉另一侧的 `*_cache.py`。
 
 ## 不进仓库的内容
 

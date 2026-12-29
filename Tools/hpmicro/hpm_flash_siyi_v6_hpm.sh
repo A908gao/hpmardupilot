@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Flash fmuv6x_hpm arducopter via CMSIS-DAP (JTAG, usb_bulk).
+# Flash siyi_v6_hpm arducopter via CMSIS-DAP (JTAG, usb_bulk).
 set -euo pipefail
 AP="$(cd "$(dirname "$0")/../.." && pwd)"
 WS="$(cd "$AP/.." && pwd)"
 SDK="$AP/modules/hpm_sdk"
 CFG="$SDK/boards/openocd"
-ELF="$AP/build/fmuv6x_hpm/build/bin/arducopter/output/demo.elf"
+ELF="$AP/build/siyi_v6_hpm/build/bin/arducopter/output/demo.elf"
 OCD="${HPM_OPENOCD:-}"
 if [[ -z "$OCD" ]]; then
   for cand in \

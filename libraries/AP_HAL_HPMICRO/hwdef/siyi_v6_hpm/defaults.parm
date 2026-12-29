@@ -1,4 +1,4 @@
-# fmuv6x_hpm defaults — aligned with Pixhawk6X-class bring-up where HW allows
+# siyi_v6_hpm defaults — aligned with Pixhawk6X-class bring-up where HW allows
 # 2 = EnableNoFWUpdate (skip ROMFS CRC until io_firmware.bin is packaged)
 BRD_IO_ENABLE 2
 BRD_SAFETY_DEFLT 1

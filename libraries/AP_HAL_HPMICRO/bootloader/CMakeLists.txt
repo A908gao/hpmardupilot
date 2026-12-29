@@ -9,7 +9,7 @@ set(CONFIG_USB_DEVICE_CDC_ACM 1)
 set(CUSTOM_GCC_LINKER_FILE ${CMAKE_CURRENT_SOURCE_DIR}/flash_xip_bootloader.ld)
 
 find_package(hpm-sdk REQUIRED HINTS $ENV{HPM_SDK_BASE})
-project(fmuv6x_hpm_bootloader)
+project(siyi_v6_hpm_bootloader)
 
 sdk_inc(.)
 sdk_compile_definitions(-DCONFIG_USB_DBG_LEVEL=0)

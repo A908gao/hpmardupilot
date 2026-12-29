@@ -11,8 +11,8 @@ define HAL_CANFD_SUPPORTED         0
 # Board Definitions
 define HAL_HPMICRO_SDCARD          1
 define AP_FILESYSTEM_FATFS_ENABLED 1
-define HAL_HPM_BOARD_NAME "fmuv6x_hpm"
-define APJ_BOARD_ID FMUV6X_HPM
+define HAL_HPM_BOARD_NAME "siyi_v6_hpm"
+define APJ_BOARD_ID SIYI_V6_HPM
 # Flash capacity: board.h BOARD_FLASH_SIZE = (4<<20) for HPM6754IAN2 on-chip 4MB
 
 # Serial protocol defaults — all 8 HW UARTs + USB SERIAL0

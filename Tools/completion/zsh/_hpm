@@ -29,6 +29,7 @@ _hpm_cmds() {
   commands=(
     'configure:select board'
     'bootloader:build bootloader'
+    'distclean:remove build folders and data'
     'copter:build copter firmware'
     'heli:build heli firmware'
     'plane:build plane firmware'

@@ -21,7 +21,7 @@
 #include "hpm_debug_console.h"
 #endif
 
-#define BOARD_NAME          "fmuv6x_hpm"
+#define BOARD_NAME          "siyi_v6_hpm"
 #define BOARD_UF2_SIGNATURE (0x0A4D5048UL)
 
 /* RCOutput PWM groups — CH1-4 PWM3@mot3, CH5-8 PWM1@mot1 via TRGM1 */
@@ -328,7 +328,7 @@
 #define BOARD_PDM_SINGLE_CHANNEL_MASK (1U)
 #define BOARD_PDM_DUAL_CHANNEL_MASK   (0x11U)
 
-/* enet section — fmuv6x_hpm: ENET0 RMII + LAN8742A */
+/* enet section — siyi_v6_hpm: ENET0 RMII + LAN8742A */
 #define BOARD_ENET_RGMII_RST_GPIO       HPM_GPIO0
 #define BOARD_ENET_RGMII_RST_GPIO_INDEX GPIO_DO_GPIOF
 #define BOARD_ENET_RGMII_RST_GPIO_PIN   (0U)

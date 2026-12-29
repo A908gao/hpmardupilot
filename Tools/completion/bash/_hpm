@@ -82,7 +82,7 @@ _hpm()
     fi
 
     if [[ -z "$cmd" ]]; then
-        opts="configure bootloader copter heli plane rover sub blimp antennatracker"
+        opts="configure bootloader copter heli plane rover sub blimp antennatracker distclean"
         COMPREPLY=($(compgen -W "${opts}" -- ${cur}))
         return 0
     fi

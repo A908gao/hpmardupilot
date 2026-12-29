@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-shot: install toolchain if needed, build fmuv6x_hpm, flash, verify MAVLink.
+# One-shot: install toolchain if needed, build siyi_v6_hpm, flash, verify MAVLink.
 set -euo pipefail
 AP="$(cd "$(dirname "$0")/../.." && pwd)"
 WS="$(cd "$AP/.." && pwd)"
@@ -31,13 +31,13 @@ python3 -c 'from pymavlink import mavutil' 2>/dev/null || pip3 install --user py
 
 cd "$AP"
 rm -f .lock-waf_linux_build
-rm -f build/c4che/sitl_cache.py build/c4che/fmuv6x_hpm_cache.py build/c4che/_cache.py 2>/dev/null || true
+rm -f build/c4che/sitl_cache.py build/c4che/siyi_v6_hpm_cache.py build/c4che/_cache.py 2>/dev/null || true
 
-log "Configuring fmuv6x_hpm..."
-./waf configure --board fmuv6x_hpm
+log "Configuring siyi_v6_hpm..."
+./waf configure --board siyi_v6_hpm
 log "Building copter..."
 ./waf copter -j"$(nproc)"
-BIN="$AP/build/fmuv6x_hpm/build/bin/arducopter/output/demo.bin"
+BIN="$AP/build/siyi_v6_hpm/build/bin/arducopter/output/demo.bin"
 test -f "$BIN"
 log "Build OK: $BIN ($(stat -c%s "$BIN") bytes)"
 
@@ -53,7 +53,7 @@ lsusb -d 0d28:0204 >/dev/null || { log "ERROR: no CMSIS-DAP"; exit 2; }
 log "Flashing..."
 pkill -9 openocd 2>/dev/null || true
 sleep 1
-bash "$AP/Tools/hpmicro/hpm_flash_fmuv6x.sh"
+bash "$AP/Tools/hpmicro/hpm_flash_siyi_v6_hpm.sh"
 
 log "Waiting for USB CDC / MAVLink..."
 sleep 5

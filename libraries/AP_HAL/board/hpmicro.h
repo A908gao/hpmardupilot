@@ -18,8 +18,8 @@
 #endif
 #if CONFIG_HAL_BOARD_SUBTYPE == HAL_BOARD_SUBTYPE_HPMPILOTBF67
 #include "hpmpilotbf67.h"
-#elif CONFIG_HAL_BOARD_SUBTYPE == HAL_BOARD_SUBTYPE_HPMV6X_HPM
-#include "fmuv6x_hpm.h"
+#elif CONFIG_HAL_BOARD_SUBTYPE == HAL_BOARD_SUBTYPE_HPMI_V6_HPM
+#include "siyi_v6_hpm.h"
 #endif
 #ifndef HAL_BOARD_STATE_DIRECTORY
 // FatFS is mounted with the SD card as the default drive, so paths are

@@ -2,7 +2,7 @@
  * Copyright (c) 2026 HPMicro
  * SPDX-License-Identifier: BSD-3-Clause
  *
- * Memory / stack map for fmuv6x_hpm, aligned with ArduPilot ChibiOS (H743)
+ * Memory / stack map for siyi_v6_hpm, aligned with ArduPilot ChibiOS (H743)
  * conventions:
  *   - AP_HAL / ChibiOS stack sizes are in BYTES
  *   - FreeRTOS xTaskCreate depth is in StackType_t WORDS (4 bytes)
@@ -24,6 +24,7 @@
 #pragma once
 
 #include <stdint.h>
+#include <hwdef.h>
 #include "FreeRTOS.h"
 
 #ifdef __cplusplus

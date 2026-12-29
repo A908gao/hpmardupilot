@@ -83,7 +83,7 @@ SECTIONS
     } > ILM
     __ardupilot_load_addr__ = __vector_load_addr__ + SIZEOF(.vectors);
     /*
-     * Hot-mirror disabled entirely on fmuv6x_hpm: even a shrunk ~85KB
+     * Hot-mirror disabled entirely on siyi_v6_hpm: even a shrunk ~85KB
      * XIP→AXI .ardupilot copy (mavlink/Attitude) still WDT/resets in
      * c_startup stage10 once HAL_WITH_IO_MCU is linked. Keep section as
      * an empty placeholder so startup symbols stay valid; code runs via

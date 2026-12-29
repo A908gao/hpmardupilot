@@ -8,7 +8,7 @@ sdk_inc(.)
 sdk_src(pinmux.c)
 sdk_src(board.c)
 
-# fmuv6x_hpm: single ENET0 RMII port with LAN8742A
+# siyi_v6_hpm: single ENET0 RMII port with LAN8742A
 set(APP_USE_ENET_PORT_COUNT 1)
 set(APP_USE_ENET_ITF_RMII 1)
 set(ENV{CONFIG_ENET_PHY_LAN8742} 1)

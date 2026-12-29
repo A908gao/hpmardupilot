@@ -1,5 +1,5 @@
 /*
- * Ethernet bring-up probe for fmuv6x_hpm (ENET0 RMII + LAN8742A).
+ * Ethernet bring-up probe for siyi_v6_hpm (ENET0 RMII + LAN8742A).
  */
 #include "ETHProbe.h"
 

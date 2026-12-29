@@ -50,7 +50,7 @@ RCOutput::pwm_chan RCOutput::pwm_chan_list[MAX_CHANNELS];
 const uint8_t RCOutput::num_channels = MAX_CHANNELS;
 
 /*
- * Per-channel HW map for fmuv6x_hpm (schematic FMU_CH1..8):
+ * Per-channel HW map for siyi_v6_hpm (schematic FMU_CH1..8):
  *   CH1 PD00 PWM3.P2          CH2 PD01 PWM3.P3
  *   CH3 PD02 PWM3.P4          CH4 PC29 PWM3.P7
  *   CH5 PC04 TRGM1.P11←PWM1.8 CH6 PC05 TRGM1.P09←PWM1.9

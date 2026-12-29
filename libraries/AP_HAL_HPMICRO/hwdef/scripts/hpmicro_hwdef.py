@@ -104,6 +104,19 @@ class HPMicroHWDef(object):
         self.output_files.add(relpath)
         return os.path.join(self.outdir, relpath)
 
+    def lookup_board_id(self, name):
+        '''map an APJ_BOARD_ID name to the number in board_types.txt'''
+        board_types_filepath = os.path.join(
+            os.path.dirname(os.path.realpath(__file__)),
+            '../../../..', 'Tools', 'AP_Bootloader', 'board_types.txt')
+        with open(board_types_filepath, 'r') as board_types:
+            for line in board_types:
+                match = re.match(r"(?P<name>[-\w]+)\s+(?P<board_id>\d+)", line)
+                if match and match.group('name') == name:
+                    return match.group('board_id')
+        raise ValueError("Unable to map (%s) to a board ID using %s" %
+                         (name, board_types_filepath))
+
     def get_numeric_board_id(self):
         '''return a numeric board ID, which may require mapping a string to a
         number via board_list.txt'''
@@ -219,6 +232,11 @@ class HPMicroHWDef(object):
         for d in self.alllines:
             if d.startswith('define '):
                 f.write('#define %s\n' % d[7:])
+                parts = d.split()
+                if (len(parts) >= 3 and parts[1] == 'APJ_BOARD_ID'
+                        and not parts[2].isnumeric()):
+                    # hwdef keeps the board_types.txt name; C++ needs the number.
+                    f.write('#define %s %s\n' % (parts[2], self.lookup_board_id(parts[2])))
 
         self.write_SPI_config(f)
         self.write_I2C_config(f)
