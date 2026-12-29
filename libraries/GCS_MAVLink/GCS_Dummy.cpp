@@ -1,6 +1,6 @@
 #include "GCS_config.h"
 
-#if HAL_GCS_ENABLED
+#if !HAL_GCS_ENABLED
 
 #include "GCS_Dummy.h"
 
@@ -29,4 +29,4 @@ void GCS_Dummy::send_textv(MAV_SEVERITY severity, const char *fmt, va_list arg_l
 #endif
 }
 
-#endif  // HAL_GCS_ENABLED
+#endif  // !HAL_GCS_ENABLED
