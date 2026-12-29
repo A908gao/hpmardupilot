@@ -215,6 +215,10 @@ def app_bin(board: str, vehicle: str) -> Path:
     )
 
 
+def apj_path(board: str, vehicle: str) -> Path:
+    return ROOT / "build" / board / "bin" / ("ardu" + vehicle + ".apj")
+
+
 def bootloader_dir(board: str) -> Path:
     return ROOT / "build" / ("%s_bl" % board)
 
@@ -308,10 +312,13 @@ def write_images(board: str, name: str, base: int, segments: list[tuple[int, byt
     print("  0x%08x %8u bytes  %s (+ .hex)" % (base, len(image), binary.relative_to(ROOT)))
 
 
-def write_apj(board: str, name: str, data: bytes) -> None:
+def write_apj(board: str, vehicle: str, data: bytes) -> None:
+    path = apj_path(board, vehicle)
     board_id = board_id_for(board)
     if board_id is None:
-        print("  no APJ_BOARD_ID for %s, skipping %s.apj" % (board, name))
+        # Do not leave an old file behind for --upload to pick up.
+        path.unlink(missing_ok=True)
+        print("  no APJ_BOARD_ID for %s, skipping %s" % (board, path.name))
         return
     if len(data) > APP_FLASH_SIZE:
         die("Application is larger than the application flash region")
@@ -338,9 +345,22 @@ def write_apj(board: str, name: str, data: bytes) -> None:
         "board_revision": 0,
         "USBID": "0x%s/0x%s" % (USB_VID.upper(), USB_PID.upper()),
     }
-    path = ROOT / "build" / board / "bin" / (name + ".apj")
     path.write_text(json.dumps(desc, indent=4), encoding="ascii")
     print("  board_id %-3u %8u bytes  %s" % (board_id, len(data), path.relative_to(ROOT)))
+
+
+def load_apj(path: Path) -> tuple[int, bytes]:
+    """Return (board ID, application image) from an apj file."""
+    try:
+        desc = json.loads(path.read_text(encoding="utf-8"))
+        board_id = int(desc["board_id"])
+        image = zlib.decompress(base64.b64decode(desc["image"]))
+        valid = desc["magic"] == "APJFWv1" and len(image) == desc["image_size"]
+    except (OSError, ValueError, KeyError, TypeError, zlib.error) as exc:
+        die("Cannot read %s: %s" % (path, exc))
+    if not valid:
+        die("Not a valid apj file: %s" % path)
+    return board_id, image
 
 
 def load_bootloader_image(elf: Path) -> tuple[int, bytes]:
@@ -367,7 +387,7 @@ def package_vehicle(board: str, vehicle: str, bl_elf: Path) -> None:
         die("Application header not found, the bootloader would not start this image")
     print("Firmware images:")
     write_images(board, name, app[0], [app])
-    write_apj(board, name, app[1])
+    write_apj(board, vehicle, app[1])
     package_bootloader(board, bl_elf)
     write_images(board, name + "_with_bl", FLASH_BASE, [load_bootloader_image(bl_elf), app])
 
@@ -414,7 +434,7 @@ def cmd_bootloader(board_name: str | None, jobs: int | None) -> None:
     package_bootloader(board, elf)
 
 
-def cmd_vehicle(vehicle: str, board_name: str | None, jobs: int | None) -> Path:
+def cmd_vehicle(vehicle: str, board_name: str | None, jobs: int | None) -> None:
     board = require_board(board_name)
     # The application is linked to run behind the bootloader and cannot start
     # without it, so do not build one unless the bootloader is good.
@@ -430,7 +450,6 @@ def cmd_vehicle(vehicle: str, board_name: str | None, jobs: int | None) -> Path:
         die("Build finished, but %s was not generated" % binary)
     print("%s: %s (%u bytes)" % (vehicle, binary, binary.stat().st_size))
     package_vehicle(board, vehicle, bl_elf)
-    return binary
 
 
 def crc32(data: bytes, state: int = 0) -> int:
@@ -581,8 +600,7 @@ def ensure_bootloader_port(explicit_port: str | None) -> str:
     return port
 
 
-def upload_image(port: str, image_path: Path, expect_board_id: int | None) -> None:
-    image = image_path.read_bytes()
+def upload_image(port: str, image: bytes, expect_board_id: int) -> None:
     if len(image) % 4:
         image += b"\xff" * (4 - (len(image) % 4))
 
@@ -606,7 +624,7 @@ def upload_image(port: str, image_path: Path, expect_board_id: int | None) -> No
             "bootloader rev=%u board_id=%u board_rev=%u flash=%u image=%u"
             % (bl_rev, board_id, board_rev, fw_size, len(image))
         )
-        if expect_board_id is not None and board_id != expect_board_id:
+        if board_id != expect_board_id:
             raise RuntimeError(
                 "Board mismatch: bootloader board_id=%u, firmware expects %u"
                 % (board_id, expect_board_id)
@@ -654,16 +672,17 @@ def upload_image(port: str, image_path: Path, expect_board_id: int | None) -> No
     print("Upload complete, application started: %s" % app_port)
 
 
-def cmd_upload(vehicle: str, board_name: str | None, port: str | None, binary: Path) -> None:
-    board = require_board(board_name)
-    if not binary.is_file():
-        die("No firmware to upload: %s" % binary)
-    expect_id = board_id_for(board)
+def cmd_upload(vehicle: str, board_name: str | None, port: str | None) -> None:
+    apj = apj_path(require_board(board_name), vehicle)
+    if not apj.is_file():
+        die("No firmware to upload: %s" % apj)
+    board_id, image = load_apj(apj)
+    print("Uploading %s" % apj.relative_to(ROOT))
     bl_port = ensure_bootloader_port(port)
     # Give the CDC port a moment after enumeration.
     time.sleep(0.4)
     try:
-        upload_image(bl_port, binary, expect_id)
+        upload_image(bl_port, image, board_id)
     except Exception as exc:
         die("USB upload failed: %s" % exc)
 
@@ -687,7 +706,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--upload",
         action="store_true",
-        help="After building, upload the application over flight-controller USB to the flashed bootloader",
+        help="After building, upload the apj over flight-controller USB to the flashed bootloader",
     )
     parser.add_argument("--port", default=None, help="Flight controller USB serial port. Default is auto-detect")
     parser.add_argument("-j", "--jobs", type=int, default=None, help="Number of parallel build jobs")
@@ -722,13 +741,10 @@ def main() -> None:
         return
 
     if command in VEHICLES:
-        binary = app_bin(require_board(args.board or None), command)
+        # Always rebuild so an uploaded image matches the current sources.
+        cmd_vehicle(command, args.board or None, args.jobs)
         if args.upload:
-            # Always rebuild so the uploaded image matches the current sources.
-            binary = cmd_vehicle(command, args.board or None, args.jobs)
-            cmd_upload(command, args.board or None, args.port, binary)
-        else:
-            cmd_vehicle(command, args.board or None, args.jobs)
+            cmd_upload(command, args.board or None, args.port)
         return
 
     die("Unknown command %s. Available: configure, bootloader, distclean, %s" % (command, ", ".join(VEHICLES)))
