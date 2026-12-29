@@ -59,6 +59,7 @@ sdk_compile_definitions(-DDISABLE_IRQ_PREEMPTIVE=1)
 sdk_compile_definitions(-DNO_CLEANUP_AT_START=1)
 
 sdk_app_src(src/ardupilot_startup.c)
+sdk_app_src(src/hpm_app_header.S)
 sdk_ld_options("-lm")
 sdk_ld_options("-lstdc++")
 sdk_ld_options("-Wl,--wrap,_malloc_r")

@@ -11,7 +11,8 @@ HEAP_SIZE = _heap_size;
 MEMORY
 {
     /* HPM6754IAN2: 4MB flash; AXI SRAM0+1 = 1MB @ 0x01080000..0x0117FFFF */
-    FLASH (rx) : ORIGIN = 0x80000000, LENGTH = _flash_size
+    /* First 128KB holds the user bootloader. Application starts at 0x80020000. */
+    FLASH (rx) : ORIGIN = 0x80020000, LENGTH = 0x003E0000
     ILM (wx) : ORIGIN = 0x00000000, LENGTH = 256K
     DLM (w) : ORIGIN = 0x00080000, LENGTH = 256K
     /* Core1 ILM+DLM via system bus — FreeRTOS ucHeap (single-core) */
@@ -42,6 +43,10 @@ __app_offset__ = __app_load_addr__ - __boot_header_load_addr__;
 
 SECTIONS
 {
+    .hpm_app_header ORIGIN(FLASH) : {
+        KEEP(*(.hpm_app_header))
+    } > FLASH
+
     .nor_cfg_option __nor_cfg_option_load_addr__ : {
         KEEP(*(.nor_cfg_option))
     } > FLASH

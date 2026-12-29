@@ -21,6 +21,7 @@
 #include "MemGuard.h"
 #include "TaskStatic.h"
 #include "hpm_boot_mark.h"
+#include "hpm_l1c_drv.h"
 
 // #define SCHEDULERDEBUG 1
 
@@ -311,11 +312,12 @@ void  Scheduler::register_timer_failsafe(AP_HAL::Proc failsafe, uint32_t period_
 
 void Scheduler::reboot(bool hold_in_bootloader)
 {
-    (void)hold_in_bootloader;
     /*
      * Must flush + soft-reset so CAN_P*_DRIVER topology re-inits. Keep a
      * short drain so GCS sees the ACK; then PPOR reset (empty reboot was a
      * no-op and left D2–D4 UC_* missing after param changes).
+     * hold_in_bootloader leaves a magic in SHARE_RAM so the flash bootloader
+     * stays resident for a firmware upload.
      */
     if (hpmhal.console) {
         hpmhal.console->printf("Rebooting...\n");
@@ -323,6 +325,12 @@ void Scheduler::reboot(bool hold_in_bootloader)
     }
     for (uint8_t i = 0; i < 20; i++) {
         vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    if (hold_in_bootloader) {
+        volatile uint32_t *hold = (volatile uint32_t *)0x0117C100u;
+        hold[0] = 0xB00710ADu;
+        hold[1] = 0x48504D42u;
+        l1c_dc_flush(0x0117C100u, 8);
     }
     ppor_sw_reset(HPM_PPOR, 10);
     for (;;) {
