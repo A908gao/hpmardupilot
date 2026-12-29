@@ -62,11 +62,11 @@ void UARTDriver::_begin(uint32_t b, uint16_t rxS, uint16_t txS)
             HPM_BIOC->PAD[uart_desc[uart_num].tx].FUNC_CTL = uart_desc[uart_num].tx_baf;
             HPM_BIOC->PAD[uart_desc[uart_num].rx].FUNC_CTL = uart_desc[uart_num].rx_baf;
             clock_add_to_group(uart_desc[uart_num].clk, 0);
-#if defined(CONFIG_UART_FIFO_MODE) && (CONFIG_UART_FIFO_MODE == 1)
+            // 16-deep FIFO: at 1.5 Mbaud a byte arrives every ~6.7 us, a
+            // single-byte buffer overruns whenever the ISR is delayed.
             config.fifo_enable = true;
-#else
-            config.fifo_enable = false;
-#endif
+            config.rx_fifo_level = uart_rx_fifo_trg_not_empty;
+            config.tx_fifo_level = uart_tx_fifo_trg_not_full;
             config.baudrate = b;
             config.src_freq_in_hz = clock_get_frequency(uart_desc[uart_num].clk);
 
@@ -338,8 +338,8 @@ void uart_isr(uint8_t num)
     
     uint8_t irq_id = uart_get_irq_id(ins->base);
     
-    // Handle receive data available interrupt
-    if (irq_id == uart_intr_id_rx_data_avail) {
+    // Receive timeout means bytes are sitting below the FIFO trigger level
+    if (irq_id == uart_intr_id_rx_data_avail || irq_id == uart_intr_id_rx_timeout) {
         /*
          * Bounded drain: never spin forever inside the ISR if DR never clears
          * (e.g. LCR.DLAB left set) — that would freeze the whole FC.
