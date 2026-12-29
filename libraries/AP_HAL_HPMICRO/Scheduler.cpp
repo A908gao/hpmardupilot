@@ -570,9 +570,10 @@ void Scheduler::_main_thread(void *arg)
 #endif
     Scheduler *sched = (Scheduler *)arg;
 
-    // SD bringup is unreliable on this board and can block forever.
-    // Skip auto-mount for now so USB MAVLink / LED can come up.
-    // mount_sdcard();
+    // Logger initialisation lists /APM/LOGS during setup(), so the card
+    // has to be mounted first. sdcard_init() gives up on error instead
+    // of blocking; the IO thread keeps retrying every 3 s.
+    mount_sdcard();
     // Configure board GPIOs (RGB LEDs) before Notify; PixRacerLED skips
     // pinMode when HAL_GPIO_LED_ON==0 (active-low).
     hpmhal.gpio->init();

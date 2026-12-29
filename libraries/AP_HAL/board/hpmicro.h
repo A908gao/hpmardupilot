@@ -22,7 +22,9 @@
 #include "fmuv6x_hpm.h"
 #endif
 #ifndef HAL_BOARD_STATE_DIRECTORY
-#define HAL_BOARD_STATE_DIRECTORY "/SDCARD/APM"
+// FatFS is mounted with the SD card as the default drive, so paths are
+// relative to the card root (sdcard.cpp creates /APM).
+#define HAL_BOARD_STATE_DIRECTORY "/APM"
 #endif
 
 #ifndef HAL_BOARD_LOG_DIRECTORY
