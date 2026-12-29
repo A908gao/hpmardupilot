@@ -213,10 +213,32 @@ void board_ungate_mchtmr_at_lp_mode(void)
     sysctl_set_cpu_lp_mode(HPM_SYSCTL, BOARD_RUNNING_CORE, cpu_lp_mode_ungate_cpu_clock);
 }
 
+static void board_sensor_rail_enable(uint32_t pad, bool pmic_domain)
+{
+    HPM_IOC->PAD[pad].FUNC_CTL = 0;
+    HPM_IOC->PAD[pad].PAD_CTL =
+        IOC_PAD_PAD_CTL_DS_SET(6) | IOC_PAD_PAD_CTL_PE_SET(1) | IOC_PAD_PAD_CTL_PS_SET(1);
+    if (pmic_domain) {
+        /* PY pins stay in the PMIC IO mux until PIOC hands them to the SoC. */
+        HPM_PIOC->PAD[pad].FUNC_CTL = PIOC_PY05_FUNC_CTL_SOC_PY_05;
+    }
+    gpio_set_pin_output_with_initial(HPM_GPIO0,
+                                     GPIO_GET_PORT_INDEX(pad),
+                                     GPIO_GET_PIN_INDEX(pad),
+                                     1);
+}
+
 void board_init(void)
 {
     board_init_clock();
     board_init_pmp();
+
+    /* Sensor analog rails. EN2/PY05 feeds VDDA_3V3_2 and the onboard ICM45686.
+     * Leaving these off makes SPI WHOAMI read 0 and INS panics before MAVLink. */
+    board_sensor_rail_enable(IOC_PAD_PD03, false); /* VDDA_3V3_EN1 */
+    board_sensor_rail_enable(IOC_PAD_PY05, true);  /* VDDA_3V3_EN2 */
+    board_sensor_rail_enable(IOC_PAD_PC17, false); /* VDDA_3V3_EN3 */
+    board_delay_ms(20);
 
     /* FMU V6X: TMUX1574 SEL on PB06 (SPI2_CSN1). High selects onboard ICM45686. */
     HPM_IOC->PAD[IOC_PAD_PB06].FUNC_CTL = 0;
