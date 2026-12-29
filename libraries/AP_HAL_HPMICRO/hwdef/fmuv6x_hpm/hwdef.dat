@@ -163,7 +163,8 @@ define AP_COMPASS_ENABLE_DEFAULT 1
 # Battery voltage monitoring (ADC0 channels)
 HPMICRO_ADCPIN 15 2.0f 0 IOC_PAD_PE29 false HPM_ADC0 clock_adc0
 # 3V3 sense
-HPMICRO_ADCPIN 16 2.0f 1 IOC_PAD_PE30 false HPM_ADC0 clock_adc0
+# 3V3 sense: the pin sits at the full rail voltage (reads 6.6 V with 2.0), no divider
+HPMICRO_ADCPIN 16 1.0f 1 IOC_PAD_PE30 false HPM_ADC0 clock_adc0
 # Battery current / 5V sense
 HPMICRO_ADCPIN 3 2.0f 2 IOC_PAD_PE17 false HPM_ADC1 clock_adc1
 

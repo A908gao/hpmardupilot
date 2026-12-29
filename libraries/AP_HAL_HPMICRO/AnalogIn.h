@@ -85,6 +85,10 @@ public:
     {
         return _board_voltage;
     }
+    float servorail_voltage() override
+    {
+        return _servo_voltage;
+    }
     static uint32_t find_pinconfig(uint32_t ardupin);
 
 private:
@@ -92,6 +96,14 @@ private:
 
     uint32_t _last_run;
     float _board_voltage;
+    float _servo_voltage;
+    // hwdef ardupin numbers: 2 = 5V sense (board voltage), 1 = 3V3 sense
+    HPMicro::AnalogSource *_board_voltage_pin;
+    HPMicro::AnalogSource *_servo_voltage_pin;
+    HPMicro::AnalogSource *_rail_3v3_pin;
+    // ardupin 0: 6V6 rail sense, reported once on the console for board bring-up
+    HPMicro::AnalogSource *_rail_6v6_pin;
+    uint8_t _rails_report_count;
 
     struct pin_info {
         uint8_t channel;  // adc1 pin offset

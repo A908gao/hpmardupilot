@@ -13,7 +13,7 @@
 
 #include "AnalogIn.h"
 
-#include <GCS_MAVLink/GCS_MAVLink.h>
+#include <GCS_MAVLink/GCS.h>
 #include "hpm_ioc_regs.h"
 // #define ANALOGIN_DEBUGGING 1
 
@@ -342,6 +342,10 @@ void AnalogSource::_add_value()
    */
 void AnalogIn::init()
 {
+    // Vcc in POWER_STATUS is the 5V board supply on Pixhawk-style boards
+    _board_voltage_pin = static_cast<HPMicro::AnalogSource *>(channel(2));
+    _rail_3v3_pin = static_cast<HPMicro::AnalogSource *>(channel(1));
+    _rail_6v6_pin = static_cast<HPMicro::AnalogSource *>(channel(0));
 }
 
 /*
@@ -355,6 +359,23 @@ void AnalogIn::_timer_tick()
             // add a value
             c->_add_value();
         }
+    }
+    if (_board_voltage_pin != nullptr) {
+        _board_voltage = _board_voltage_pin->voltage_average();
+    }
+    if (_servo_voltage_pin != nullptr) {
+        _servo_voltage = _servo_voltage_pin->voltage_average();
+    }
+    // The dividers on the 3V3 and 6V6 sense lines are not on the FMU
+    // schematic; print the readings once so the scaling can be checked.
+    // Repeat a few times: a single message sent during boot is easy to miss
+    const uint32_t now_ms = AP_HAL::millis();
+    if (_rails_report_count < 6 && now_ms > 5000 + 5000 * _rails_report_count && _rail_6v6_pin != nullptr) {
+        _rails_report_count++;
+        GCS_SEND_TEXT(MAV_SEVERITY_INFO, "ADC rails: 5V %.3fV 3V3 %.3fV 6V6 %.3fV",
+                               (double)_board_voltage,
+                               (double)(_rail_3v3_pin ? _rail_3v3_pin->voltage_average() : 0.0f),
+                               (double)_rail_6v6_pin->voltage_average());
     }
 }
 
